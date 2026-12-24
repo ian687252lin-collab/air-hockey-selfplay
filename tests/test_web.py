@@ -128,6 +128,13 @@ def test_phone_can_play_a_whole_game(browser):
         q.wait_for_function("() => wait > 0 || Math.hypot(g.mp[0][0] - target[0], g.mp[0][1] - target[1]) < .02 || g.t - stats.from > 400")
         assert q.evaluate("() => g.t - stats.from") <= 400, "手指拖不動擊球器"
         finger.send("Input.dispatchTouchEvent", dict(type="touchEnd", touchPoints=[]))
+        for _ in range(2):                                                      # 暫停兩次，開關都要在、按得動
+            q.click("#pause")
+            old = q.evaluate("() => set.ghost")
+            q.click(".switch:has(#ghost)")
+            assert q.evaluate("() => set.ghost") != old
+            q.click("#again")
+            q.wait_for_function("() => state == 'play'")
         q.evaluate("() => { g.t = TIME_LIMIT_S * FPS - 5; wait = 0 }")
         q.wait_for_function("() => state == 'over'")
         assert q.inner_text("#title") and q.is_visible("#again")

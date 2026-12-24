@@ -25,7 +25,8 @@ function table(withHuman) {
   stats = { fast: 0, hits: 0, from: g.t }; layout(); board();
 }
 const pairsOf = n => Array.from({ length: n }, () => []), snap = () => ({ bp: g.bp.slice(), mp: g.mp.slice(), bv: g.bv.slice(), touch: g.touch.slice(), lost: g.lost.slice(), fouls: g.fouls, on: g.on.slice() });
-function go(s) { state = s; document.body.dataset.state = s; $('#slot').replaceChildren(); if (s == 'pause' && !wide.matches) $('#slot').append($('#tools')); else if (wide.matches) $('#side').append($('#tools')) }
+const tools = $('#tools');
+function go(s) { state = s; document.body.dataset.state = s; $(s == 'pause' && !wide.matches ? '#slot' : '#side').append(tools) }                    // 手機沒有右邊那欄，暫停時把開關搬進暫停畫面
 async function play(withHuman) {
   if (withHuman) unlock(); say('準備中'); const id = set.level;
   try { brain = await brainOf(id) } catch { say('AI 載入失敗', '檢查網路後再按一次開始'); return }
