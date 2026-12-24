@@ -1,0 +1,65 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,user-scalable=no">
+<meta name="theme-color" content="#0a1220">
+<meta name="description" content="和自己學會打球的 AI 打一場桌上曲棍球：1 對 1、2 對 2、4 人混戰。">
+<title>桌上曲棍球 AI</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Ccircle cx='16' cy='16' r='15' fill='%232f8cff'/%3E%3Ccircle cx='16' cy='16' r='10' fill='%231c62bd'/%3E%3Ccircle cx='16' cy='16' r='6' fill='%237fbaff'/%3E%3C/svg%3E">
+<link rel="stylesheet" href="style.css">
+</head>
+<body data-state="menu">
+<main id="app">
+  <aside id="menu" aria-label="開始">
+    <h1>桌上曲棍球 <b>AI</b></h1>
+    <p class="lead">它沒看過人打球，全靠和自己對打學會。</p>
+    <div class="modes" id="modes" role="radiogroup" aria-label="玩法">
+      <button data-v="0" role="radio"><svg viewBox="0 0 40 56" aria-hidden="true"><rect x="4" y="2" width="32" height="52" rx="6"/><path d="M4 28h32"/><circle class="b" cx="20" cy="43" r="5"/><circle class="r" cx="20" cy="13" r="5"/></svg><span>1 對 1</span></button>
+      <button data-v="1" role="radio"><svg viewBox="0 0 40 56" aria-hidden="true"><rect x="4" y="2" width="32" height="52" rx="6"/><path d="M4 28h32"/><circle class="b" cx="13" cy="43" r="4.5"/><circle class="b" cx="27" cy="43" r="4.5"/><circle class="r" cx="13" cy="13" r="4.5"/><circle class="r" cx="27" cy="13" r="4.5"/></svg><span>2 對 2</span></button>
+      <button data-v="2" role="radio"><svg viewBox="0 0 56 56" aria-hidden="true"><rect x="2" y="2" width="52" height="52" rx="10"/><path d="M5 5l46 46M51 5L5 51"/><circle class="b" cx="28" cy="45" r="4.5"/><circle class="r" cx="45" cy="28" r="4.5"/><circle class="o" cx="28" cy="11" r="4.5"/><circle class="v" cx="11" cy="28" r="4.5"/></svg><span>4 人混戰</span></button>
+    </div>
+    <p class="rule" id="rule"></p>
+    <div class="field"><span class="label">AI 有多強</span><div class="seg" id="levels" role="radiogroup" aria-label="AI 有多強"></div></div>
+    <div class="field"><span class="label">一場最多</span><div class="seg" id="mins" role="radiogroup" aria-label="一場最多幾分鐘"><button data-v="2" role="radio">2 分</button><button data-v="3" role="radio">3 分</button><button data-v="5" role="radio">5 分</button><button data-v="7" role="radio">7 分</button></div></div>
+    <button class="go" id="go">開始比賽</button>
+    <button class="text" id="watch">先看 AI 自己打</button>
+  </aside>
+
+  <section id="stage" aria-label="球桌">
+    <header id="hud">
+      <button class="icon" id="pause" aria-label="暫停"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5v14M16 5v14"/></svg></button>
+      <div id="score" role="status"></div>
+      <div id="clock"></div>
+    </header>
+    <div id="odds" title="AI 估的贏面"><i></i><span></span></div>
+    <div id="field"><canvas id="c"></canvas><div id="call" aria-live="polite"></div></div>
+    <div class="cover" id="cover">
+      <div class="card">
+        <h2 id="title"></h2>
+        <p id="sub"></p>
+        <dl id="facts"></dl>
+        <button class="go" id="again"></button>
+        <button class="text" id="home">換玩法或難度</button>
+        <div id="slot"></div>
+      </div>
+    </div>
+    <div id="turn"><p>把手機轉直比較好玩</p></div>
+  </section>
+
+  <aside id="side" aria-label="看 AI 在想什麼">
+    <div id="tools">
+      <h2>看 AI 在想什麼</h2>
+      <label class="switch"><input type="checkbox" id="ghost"><i></i><span>AI 眼中的你<small>AI 看到的是慢半拍的畫面，影子就是它以為你在的地方</small></span></label>
+      <label class="switch"><input type="checkbox" id="path"><i></i><span>AI 算的球路<small>沒人碰的話，球接下來 1 秒會去哪裡</small></span></label>
+      <label class="switch"><input type="checkbox" id="sound" checked><i></i><span>聲音</span></label>
+      <div class="slide"><label for="react">AI 的反應時間</label><output id="rv"></output><input type="range" id="react" min="0" max="36" step="1"><small id="rnote"></small></div>
+      <p class="keys">空白鍵暫停，R 重新開始，G 影子，P 球路</p>
+    </div>
+  </aside>
+</main>
+<script src="ai.js"></script>
+<script src="engine.js"></script>
+<script src="ui.js"></script>
+</body>
+</html>
