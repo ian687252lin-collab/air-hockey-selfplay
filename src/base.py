@@ -44,7 +44,7 @@ def setup():
             _winapi.CreateJunction(str(ROOT), str(LINK))
         via = LINK / home.relative_to(ROOT)
         if not (via / "native" / "builtin.h").exists():
-            raise RuntimeError(f"{LINK} 沒有指向這個專案，請刪掉那個連結再試一次")
+            raise RuntimeError(f"{LINK} 已經存在，但不是這個專案。請把這個專案移到沒有中文的路徑，不要刪掉自己的資料夾")
         _build.warp_home = _context.warp_home = str(via)
     wp.config.kernel_cache_dir = os.path.join(tempfile.gettempdir(), "hockey_warp")
     wp.config.quiet = True

@@ -22,8 +22,8 @@
     <p class="rule" id="rule"></p>
     <div class="field"><span class="label">AI 有多強</span><div class="seg" id="levels" role="radiogroup" aria-label="AI 有多強"></div></div>
     <div class="field"><span class="label">一場最多</span><div class="seg" id="mins" role="radiogroup" aria-label="一場最多幾分鐘"><button data-v="2" role="radio">2 分</button><button data-v="3" role="radio">3 分</button><button data-v="5" role="radio">5 分</button><button data-v="7" role="radio">7 分</button></div></div>
-    <button class="go" id="go">開始比賽</button>
-    <button class="text" id="watch">先看 AI 自己打</button>
+    <button class="go" id="go">載入中…</button>
+    <div class="two"><button class="text" id="watch">先看 AI 自己打</button><a class="text" href="https://github.com/ian687252lin-collab/air-hockey-selfplay" target="_blank" rel="noopener">AI 怎麼做的</a></div>
   </aside>
 
   <section id="stage" aria-label="球桌">
@@ -44,13 +44,13 @@
         <div id="slot"></div>
       </div>
     </div>
-    <div id="turn"><p>把手機轉直比較好玩</p></div>
+    <div id="turn"><p>比賽暫停了，把手機轉直再繼續</p></div>
   </section>
 
   <aside id="side" aria-label="看 AI 在想什麼">
     <div id="tools">
       <h2>看 AI 在想什麼</h2>
-      <label class="switch"><input type="checkbox" id="ghost"><i></i><span>AI 眼中的你<small>AI 看到的是慢半拍的畫面，影子就是它以為你在的地方</small></span></label>
+      <label class="switch"><input type="checkbox" id="ghost"><i></i><span>AI 眼中的你<small>AI 看到的是慢半拍的畫面，影子就是它看到的你</small></span></label>
       <label class="switch"><input type="checkbox" id="path"><i></i><span>AI 算的球路<small>沒人碰的話，球接下來 1 秒會去哪裡</small></span></label>
       <label class="switch"><input type="checkbox" id="sound" checked><i></i><span>聲音</span></label>
       <div class="slide"><label for="react">AI 的反應時間</label><output id="rv"></output><input type="range" id="react" min="0" max="36" step="1"><small id="rnote"></small></div>
@@ -58,8 +58,9 @@
     </div>
   </aside>
 </main>
-<script src="ai.js"></script>
-<script src="engine.js"></script>
-<script src="ui.js"></script>
+<script>function fail() { const b = document.getElementById('go'); b.textContent = '載入失敗，按這裡重試'; b.onclick = () => location.reload() }</script>
+<script src="ai.js" onerror="fail()"></script>
+<script src="engine.js" onerror="fail()"></script>
+<script src="ui.js" onerror="fail()"></script>
 </body>
 </html>

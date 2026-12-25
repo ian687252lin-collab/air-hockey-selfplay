@@ -146,3 +146,40 @@ def test_phone_can_play_a_whole_game(browser):
 def test_every_level_has_its_file():
     for i, *_ in web_export.LEVELS:
         assert (ROOT / "play" / f"ai_{i}.js").read_text(encoding="utf-8").splitlines()[1].startswith(f"AIS.{i}=")
+
+
+def test_opens_without_network(browser):
+    """標準 6 的量測程式本身：開一次、玩 3 秒，15 秒內能玩、沒有錯誤、沒有連網路"""
+    from src.open_test import once
+    r = once(browser.browser_type, 1, "easy", full=False)
+    assert not r["出錯"] and 0 < r["打開到選單"] < r["打開到能玩"] < 15, r
+
+
+def test_awkward_players(browser):
+    """真人會做的怪動作：手指超過中線再拉回、兩根手指、手機橫放、進球後的停頓、只剩自己出局"""
+    c = browser.new_context(viewport=dict(width=390, height=664), has_touch=True, is_mobile=True)
+    q, bad = c.new_page(), []
+    q.on("pageerror", lambda e: bad.append(str(e)))
+    q.goto((ROOT / "play" / "index.html").as_uri())
+    q.click("#go")
+    q.wait_for_function("() => state == 'play' && wait == 0")
+    # 命令一直指到中線另一邊，再往回拉：退 10 公分要和從停著開始一樣快（5 格左右，以前要 11 格）
+    back = q.evaluate("""() => { const real = requestAnimationFrame; window.requestAnimationFrame = () => 0;
+      const pull = over => { table(true); wait = 0; g.mp[0] = [0, -RM]; g.mv[0] = [0, 0]; target = [0, over]; for (let i = 0; i < 60; i++) { g.hold.fill(0); step(); wait = 0 }
+        const y = g.mp[0][1]; target = [0, y - .5]; let n = 0; while (g.mp[0][1] > y - .1 && n < 40) { step(); wait = 0; n++ } return n };
+      const r = [pull(-RM), pull(.3)]; window.requestAnimationFrame = real; real(loop); return r }""")
+    assert back[1] <= back[0] + 2, back
+    # 兩根手指：只跟後按的那一根
+    q.evaluate("() => { state = 'play'; human = true }")
+    f = c.new_cdp_session(q)
+    f.send("Input.dispatchTouchEvent", dict(type="touchStart", touchPoints=[dict(x=100, y=500, id=1)]))
+    f.send("Input.dispatchTouchEvent", dict(type="touchStart", touchPoints=[dict(x=100, y=500, id=1), dict(x=300, y=500, id=2)]))
+    f.send("Input.dispatchTouchEvent", dict(type="touchMove", touchPoints=[dict(x=104, y=505, id=1), dict(x=300, y=500, id=2)]))
+    assert q.evaluate("() => target[0]") > 0
+    f.send("Input.dispatchTouchEvent", dict(type="touchEnd", touchPoints=[]))
+    # 停頓時上一格和這一格要一樣，畫面才不會抖
+    assert q.evaluate("() => { table(true); wait = 5; g.mp[0] = [.1, -.5]; step(); return before.mp[0][0] == g.mp[0][0] }")
+    q.set_viewport_size(dict(width=664, height=390))                             # 橫放：看不到球桌，要自動暫停
+    q.wait_for_function("() => state == 'pause'")
+    assert not bad, bad
+    c.close()

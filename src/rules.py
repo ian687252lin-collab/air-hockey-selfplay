@@ -398,7 +398,7 @@ def k_try(x: wp.array2d(dtype=float), ndir: int, frames: int, out: wp.array2d(dt
 
 
 class LookAhead:
-    """第三檔：往前試打。ndir = 試幾個方向；設定用 src.tune_examiner 挑的，只和另外兩檔考官比，沒看 AI 的成績"""
+    """第三檔：往前試打。ndir = 試幾個方向；設定只和另外兩檔考官比過才選的，沒看 AI 的成績"""
 
     def __init__(self, ndir=8, frames=100, reps=32, margin=0.03, wt=(0.02, 1.0, 0.3, 1.0), home=(0.5, -0.6), lag=18, top=12, reps2=256):
         """margin：平均要比「照預判打」好多少才改；wt：回防、球的位置和速度、超過 7 秒、球留在自己這邊；

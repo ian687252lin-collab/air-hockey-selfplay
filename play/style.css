@@ -27,6 +27,7 @@ h2{font-size:18px;font-weight:700}
 .go:hover{background:#56a3ff}.go:active{transform:translateY(1px)}
 .text{min-height:44px;color:var(--dim);text-decoration:underline;text-underline-offset:4px;text-decoration-color:#40567a;width:100%}
 .text:hover{color:var(--ink)}
+a.text{display:flex;align-items:center;justify-content:center}.two{display:flex;gap:8px}
 
 /* 球桌和記分板 */
 #stage{position:relative;display:flex;flex-direction:column;min-width:0;min-height:0;padding:max(10px,env(safe-area-inset-top)) 10px max(10px,env(safe-area-inset-bottom));touch-action:none}
@@ -78,5 +79,6 @@ small{color:var(--dim);font-weight:400;font-size:13px}.switch small{display:bloc
 @media (max-width:999px) and (max-height:480px) and (orientation:landscape){
   body:not([data-state=menu]) #turn{display:grid;place-items:center;position:absolute;inset:0;background:rgba(6,11,20,.85);font-size:22px;font-weight:700}
 }
-@media (max-height:700px) and (max-width:999px){.lead,.rule{display:none}#menu{gap:12px}.modes svg{height:40px}}
+@media (max-height:700px) and (max-width:999px){.lead{display:none}#menu{gap:12px}.modes svg{height:40px}}
+@media (max-width:374px){#score{gap:6px}.life{padding:0}}
 @media (prefers-reduced-motion:reduce){*{transition:none!important}}

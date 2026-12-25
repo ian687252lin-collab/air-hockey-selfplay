@@ -5,6 +5,7 @@
 對照：打反應 0.1 秒的自己，打平點應該剛好在 0.1 秒附近；不是的話，表示這個量法不可信。
 
 用法：python -m src.react runs/名稱/final.pt --opp "練 10 分鐘=runs/s_10/final.pt" "練 40 分鐘=runs/h_base/final.pt" --temp 0
+      加 --fast 12 就是對手反應 0.2 秒（同齡人的平均），檔名會多「_對手0.20秒」
 產出：reports/反應時間曲線_名稱.csv（畫圖用）和 .md；每一點也記進 reports/考試紀錄.csv，考過的不重考
 """
 import argparse
@@ -57,17 +58,18 @@ def main():
     p.add_argument("me"), p.add_argument("--opp", nargs="+", required=True, help="名稱=檔案")
     p.add_argument("--worlds", type=int, default=500), p.add_argument("--modes", default="0,1"), p.add_argument("--seed", type=int, default=55)
     p.add_argument("--dlys", default="0,4,8,12,16,20,24,28,32,36"), p.add_argument("--temp", type=float, default=1.0)
+    p.add_argument("--fast", type=int, default=FAST, help="對手反應幾格（6 = 0.1 秒，12 = 0.2 秒）")
     q = p.parse_args()
     name, dlys = Path(q.me).parent.name, [int(d) for d in q.dlys.split(",")]
     xs = [d / FPS for d in dlys]
-    opp = [("自己（對照，應該是 0.1 秒）", q.me), *(o.split("=", 1) for o in q.opp)]
+    opp = [(f"自己（對照，應該是 {q.fast / FPS:.1f} 秒）", q.me), *(o.split("=", 1) for o in q.opp)]
     rows, evens = [], []
     md = [f"# 反應時間曲線（{name}，每點 {q.worlds} 場，種子 {q.seed}，出手隨機程度 {q.temp}）", "",
-          "最終版用不同的反應時間，打反應固定 0.1 秒的對手。數字是每 10 球進幾球（95% 誤差）；打平點後面的括號是 95% 範圍（只算場數造成的）。", "",
+          f"最終版用不同的反應時間，打反應固定 {q.fast / FPS:.1f} 秒的對手。數字是每 10 球進幾球（95% 誤差）；打平點後面的括號是 95% 範圍（只算場數造成的）。", "",
           "| 玩法 | 對手 | " + " | ".join(f"{x:.2f} 秒" for x in xs) + " | 打平時的反應 |", "|" + "---|" * (len(xs) + 3)]
     for mode in (int(m) for m in q.modes.split(",")):
         for who, f in opp:
-            r = [cached("反應時間曲線", f"{q.me}@{q.temp}", f"{f}@{q.temp}", mode=mode, worlds=q.worlds, dly=d, dly_b=FAST, seed=q.seed) for d in dlys]
+            r = [cached("反應時間曲線", f"{q.me}@{q.temp}", f"{f}@{q.temp}", mode=mode, worlds=q.worlds, dly=d, dly_b=q.fast, seed=q.seed) for d in dlys]
             ys, es = [10 * z["share"] for z in r], [10 * z["share_err"] for z in r]
             x, lo, hi = even_point(xs, ys, es)
             rows += [[MODE_NAMES[mode], who, round(a, 4), round(y, 3), round(e, 3), round(z["win"], 4)] for a, y, e, z in zip(xs, ys, es, r)]
@@ -75,7 +77,8 @@ def main():
             md.append(f"| {MODE_NAMES[mode]} | {who} | " + " | ".join(f"{y:.1f}（±{e:.1f}）" for y, e in zip(ys, es))
                       + f" | {say(x, xs[-1])}（{say(lo, xs[-1])}～{say(hi, xs[-1])}） |")
             print(md[-1], flush=True)
-    out = ROOT / "reports" / f"反應時間曲線_{name}"
+    tail = "" if q.fast == FAST else f"_對手{q.fast / FPS:.2f}秒"
+    out = ROOT / "reports" / f"反應時間曲線_{name}{tail}"
     for tail, head, data in (("", ["玩法", "對手", "最終版反應秒", "每10球進", "誤差", "一場贏"], rows),
                              ("_打平點", ["玩法", "對手", "打平點秒", "下限", "上限"], evens)):
         with open(f"{out}{tail}.csv", "w", newline="", encoding="utf-8-sig") as h:

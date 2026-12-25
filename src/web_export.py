@@ -18,7 +18,8 @@ from src.train import NK
 # 難度代號、名稱、說明、檔案。最後一個是最強的，「贏的機會」也用它的評分網路
 LEVELS = [("easy", "新手", "練 2 分鐘", "models/web/easy.pt"),
           ("mid", "普通", "練 10 分鐘", "models/web/mid.pt"),
-          ("hard", "高手", "練 40 分鐘", "models/web/hard.pt")]
+          ("hard", "高手", "練 40 分鐘", "models/web/hard.pt"),
+          ("best", "大師", "練近 7 小時", "models/web/best.pt")]
 RULES = ("NP NB FPS SUB FPD HIST RB RM GOAL GOAL4 GOAL22 VMAX AMAX E_MALLET E_WALL FRICTION VCAP VSOFT WIN_GOALS LIVES HOLD_S HOLD_COST "
          "DEAD_HOLD_S CREASE FFA_BALLS TIME_LIMIT_S LIMIT_LOSE H RHO RHO_N FAR").split()
 VIEW = "SELF ENT BALL NPATH BASE ENT2 BALL2 DIM PAST FUT_SUB".split()

@@ -8,8 +8,10 @@
 import argparse
 import hashlib
 import json
+import msvcrt
 import os
 import re
+import time
 from pathlib import Path
 
 from src.base import ROOT
@@ -55,11 +57,21 @@ def plan(q):
     return out
 
 
+def mixed_up(q):
+    """破解者要是專門打這個版本的、看不到隊友的要真的看不到；配錯的話回傳原因"""
+    c = lambda f: json.loads((Path(f).parent / "config.json").read_text(encoding="utf-8"))
+    aim = Path(c(q.breaker).get("target") or "沒有")
+    if (aim.parent.name, aim.name) != (Path(q.run).name, q.file):
+        return f"破解者練的是打 {aim}，不是 {Path(q.run).name}/{q.file}"
+    return "" if c(q.blind).get("blind") else "「看不到隊友的 AI」其實看得到"
+
+
 def line(std, what, mode, need, r):
     if std == "5":
-        seat = r["seats"] if mode == 2 else [r["seat0"], 1 - r["seat0"]]
-        ok = max(abs(x - (0.25 if mode == 2 else 0.5)) for x in seat) <= need
-        txt = (f"{' / '.join(f'{x:.1%}' for x in seat)}；打滿 {r['limit']:.1%}、每分鐘進球 {r['goals_per_min']:.1f}、"
+        # 1 對 1、2 對 2 同時看輸贏和進球，兩個都要在範圍內（先進 7 球會把小差距放大，只看進球太寬鬆）
+        seat = r["seats"] if mode == 2 else [r["win0"], 1 - r["win0"]]
+        ok = max(abs(x - (0.25 if mode == 2 else 0.5)) for x in seat + ([] if mode == 2 else [r["seat0"]])) <= need
+        txt = (f"{'第一名' if mode == 2 else '輸贏'} {' / '.join(f'{x:.1%}' for x in seat)}" + ('' if mode == 2 else f"、進球 {r['seat0']:.1%} / {1 - r['seat0']:.1%}") + f"；打滿 {r['limit']:.1%}、每分鐘進球 {r['goals_per_min']:.1f}、"
                f"每場{'重新開球（滿 7 秒，或停在出局的人那區）' if mode == 2 else '超過 7 秒'} {r['fouls']:.1f} 次")
         lim = "±2%"
     else:
@@ -71,24 +83,51 @@ def line(std, what, mode, need, r):
     return f"| {std} {what} | {MODE_NAMES[mode]} | {txt}；一場 {r['median_s']:.0f} 秒 | {lim} | {'—' if need is None else '過' if ok else '**沒過**'} |"
 
 
+def save(f, text):
+    """先寫暫存檔、確定進了硬碟再換名字：寫到一半斷電，也不會弄壞已經考過的。檔案剛好被別的程式打開就等一下再試（最多約一分鐘）"""
+    tmp = f.with_name(f.name + ".tmp")
+    with open(tmp, "w", encoding="utf-8", newline="\n") as h:
+        h.write(text), h.flush(), os.fsync(h.fileno())
+    for left in range(30, -1, -1):
+        try:
+            return os.replace(tmp, f)
+        except PermissionError:
+            if not left:
+                raise
+            time.sleep(2)
+
+
 def main():
     q = config()
+    if not q.official:
+        return run(q)
+    with open(ROOT / "runs" / "正式考試.lock", "w") as lock:          # 同時只能有一個在考：看守程式被關掉時，考試可能還留著跑
+        try:
+            msvcrt.locking(lock.fileno(), msvcrt.LK_NBLCK, 1)
+        except OSError:
+            raise SystemExit("已經有一個正式考試在跑，這次不考")
+        run(q)
+
+
+def run(q):
     kind = "正式" if q.official else "預看"
     seed, n, big = (20261229, 1000, 10000) if q.official else (11, q.worlds, 4 * q.worlds)
     items, name = plan(q), Path(q.run).name
     missing = [w for w, k in (("看不到隊友的 AI（--blind）", q.blind), ("破解者（--breaker）", q.breaker), ("有收尾的 2% 版（--early2）", q.early2)) if not k]
     f = ROOT / "reports" / f"考試_{name}_{kind}.md"
     files = sorted({x.rsplit("@", 1)[0] for it in items for x in it[3:5] if "@" in x})
-    env = {"規則代號": rules_id(), "隨機程度": q.temp, "種子": seed, "場數": n,
+    code = "+".join(hashlib.sha1((Path(__file__).parent / f"{n}.py").read_bytes()).hexdigest()[:6] for n in ("game", "view", "net", "rules", "match"))
+    env = {"規則代號": rules_id(), "程式": code, "隨機程度": q.temp, "種子": seed, "場數": n,
            "檔案": {Path(x).as_posix(): hashlib.sha1(Path(x).read_bytes()).hexdigest()[:12] for x in files}}
     done = {}
     if q.official:
         assert not missing, f"正式考試不能漏考，還缺：{missing}"
         assert set(q.part) >= set("12345") and set(q.modes) >= set("012"), "正式考試要考全部的標準和玩法"
         assert not unsaved() and not os.environ.get("HOCKEY"), "正式考試前要先存版本，而且不能暫時換規則"
+        assert not mixed_up(q), mixed_up(q)
         if f.with_suffix(".json").exists():
             old = json.loads(f.with_suffix(".json").read_text(encoding="utf-8"))
-            assert old["設定"] == env, "這個版本已經用不同的規則或檔案考過，每個版本只能考一次"
+            assert old["設定"] == env, "這個版本已經用不同的規則、程式或檔案考過，每個版本只能考一次"
             done = old["結果"]
             print(f"接著考：{len(done)} 項已經考過，不會重考", flush=True)
 
@@ -96,20 +135,28 @@ def main():
         rows = [line(s, w, m, need, done[f"{s}|{w}|{m}"]) for s, w, m, _, _, need, _ in items if f"{s}|{w}|{m}" in done]
         rows += [f"| 沒考：{w} | | | | — |" for w in missing] + ["| 6 示範不出包 | | 另外量（雙擊開啟、彩排） | | — |"]
         left = len(items) - len(done)
-        f.write_text(f"# 六條標準（{name}/{q.file}，出手隨機程度 {q.temp}，{kind}）\n\n每項 {n} 場、種子 {seed}；標準 5 每種玩法 {big} 場。"
-                     f"規則代號 {env['規則代號']}。{f'**還有 {left} 項沒考完。**' if left else ''}\n\n" + "\n".join(HEAD + rows) + "\n",
-                     encoding="utf-8", newline="\n")
-        f.with_suffix(".json").write_text(json.dumps({"設定": env, "結果": done}, ensure_ascii=False, indent=1), encoding="utf-8", newline="\n")
+        save(f.with_suffix(".json"), json.dumps({"設定": env, "還沒考": left, "結果": done}, ensure_ascii=False, indent=1))
+        text = (f"# 六條標準（{name}/{q.file}，出手隨機程度 {q.temp}，{kind}）\n\n每項 {n} 場、種子 {seed}；標準 5 每種玩法 {big} 場。"
+                     f"規則代號 {env['規則代號']}。{f'**還有 {left} 項沒考完。**' if left else ''}\n\n" + "\n".join(HEAD + rows) + "\n")
+        try:
+            save(f, text)                                       # 表是從 .json 整理出來的，寫不進去也不影響成績，考下一項時會再寫
+        except OSError as e:
+            print(f"成績表 {f.name} 寫不進去（{e}），成績已經存在 .json", flush=True)
 
+    if done:
+        write()                                                 # 接著考時先把表補好（上次可能停在兩個檔案中間）
     for std, what, mode, a, b, need, more in items:
         key = f"{std}|{what}|{mode}"
         if key in done:
             continue
         k = {"mode": mode, "worlds": big if std == "5" else n, "dly": SLOW, "dly_b": SLOW, "seed": seed + (std == "5"), **more}
         r = play(make(a), make(b), **k)
-        record(f"{kind} 標準{std}：{what}", a, b, r, **k)
         done[key] = r
-        write()
+        write()                                                 # 先存成績，記帳失敗（例如紀錄檔正被打開）也不會重考
+        try:
+            record(f"{kind} 標準{std}：{what}", a, b, r, **k)
+        except OSError as e:
+            print(f"這一項沒有記進考試紀錄（{e}），成績在 {f.with_suffix('.json').name}", flush=True)
         print(line(std, what, mode, need, r), flush=True)
 
 

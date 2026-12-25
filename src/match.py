@@ -80,15 +80,19 @@ def play(a, b, mode=0, worlds=2000, dly=16, dly_b=None, nk=None, nk_b=None, seed
     g.reset(0.0, pair=pair)
     rot = rotations(g.mode)
     v = torch.zeros(worlds, NP, DIM, device=device)
-    ia, ib = (mine & g.used).nonzero(as_tuple=True), (~mine & g.used).nonzero(as_tuple=True)
     cmd = torch.zeros(worlds, NP, 2, device=device)
     for t in range(int((max_s or TIME_LIMIT_S + 1) * 15)):
+        if t % 15 == 0:                                      # 打完的桌子、出局的人不用再想（最強考官想一次很久）
+            live = g.used & (g.on == 1) & (g.done == 0)[:, None]
+            if not bool(live.any()):
+                break
+            ia, ib = (mine & live).nonzero(as_tuple=True), (~mine & live).nonzero(as_tuple=True)
         look(g, v)
-        cmd[ia], cmd[ib] = (z(g, *i) if getattr(z, "needs_game", False) else z(v[i]) for z, i in ((a, ia), (b, ib)))
+        for z, i in ((a, ia), (b, ib)):
+            if len(i[0]):
+                cmd[i] = z(g, *i) if getattr(z, "needs_game", False) else z(v[i])
         g.cmd.copy_(rot_to_world(cmd, rot))
         g.advance()
-        if t % 15 == 14 and bool((g.done == 1).all()):
-            break
     n, sec = worlds, g.t.float() / 60
     conc = g.goals.float()                                   # 每個方向的球門被進幾球
     r = dict(mode=mode, matches=n, median_s=sec.median().item(), limit=(sec >= TIME_LIMIT_S - 0.1).float().mean().item(),
@@ -105,7 +109,8 @@ def play(a, b, mode=0, worlds=2000, dly=16, dly_b=None, nk=None, nk_b=None, seed
         r.update(goals=A + B, share=p, share_err=1.96 * d.std().item() * math.sqrt(n) / max(A + B, 1),
                  win=(rew_a > 0).float().mean().item(),          # 平手不算贏
                  tie=(rew_a == 0).float().mean().item(),
-                 seat0=(c2.sum() / (c0 + c2).sum().clamp(min=1)).item())
+                 seat0=(c2.sum() / (c0 + c2).sum().clamp(min=1)).item(),
+                 win0=((g.rew[:, 0] > 0).float() + 0.5 * (g.rew[:, 0] == 0).float()).mean().item())     # 下方那隊的勝率，平手算一半
     else:
         top = g.rew >= g.rew.max(1, keepdim=True)[0] - 1e-6     # 並列第一就平分
         first = top.float() / top.sum(1, keepdim=True)

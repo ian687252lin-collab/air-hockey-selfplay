@@ -1,9 +1,22 @@
 @echo off
 cd /d "%~dp0"
-echo 第一次使用（或換電腦）才需要執行，會下載大約 3 GB，請先接上網路。
+echo 只想玩的話不用安裝，直接雙擊「開始玩.bat」。
+echo 這裡裝的是訓練和測試要用的東西，會下載大約 3 GB，請先接上網路。
 pause
-if not exist .venv py -3.11 -m venv .venv
+py -3.11 --version >nul 2>nul
+if errorlevel 1 goto nopython
+if not exist ".venv\Scripts\python.exe" py -3.11 -m venv .venv
 ".venv\Scripts\python.exe" -m pip install -r requirements.txt --extra-index-url https://download.pytorch.org/whl/cu128
+if errorlevel 1 goto failed
 echo.
-echo 裝好了，可以雙擊「開始玩.bat」。
+echo 裝好了，可以雙擊「run_tests.bat」檢查。
 pause
+exit /b 0
+:nopython
+echo 找不到 Python 3.11。請到 python.org 安裝 3.11.9（64 位元），再執行一次。
+pause
+exit /b 1
+:failed
+echo 沒有裝成功，請看上面的錯誤訊息。常見原因是網路中斷或硬碟空間不夠，可以再執行一次。
+pause
+exit /b 1
