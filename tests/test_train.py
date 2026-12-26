@@ -120,6 +120,39 @@ def test_fast_but_weak_opponents(monkeypatch, tmp_path):
     assert got.count(1) > 60                                       # 快的對手挑勢均力敵的
 
 
+def test_league_practises_slow_against_fast(monkeypatch, tmp_path):
+    """--league：陪練的桌子固定是「自己 0.267 秒、對手 0.1 秒」、手和速度照考試，名單裡的每個都會輪到；--carry：次數和學習步伐接著算"""
+    from src import train
+    monkeypatch.setattr(train, "ROOT", tmp_path)
+    common = ["train", "--worlds", "96", "--steps", "4", "--mb", "64", "--modes", "2,1,1", "--goal", "0.25", "--goal_ffa", "0.25", "--minutes", "10"]
+    monkeypatch.setattr(sys, "argv", [*common, "--marks", "2", "--million", "0.004", "--name", "a"])
+    train.Trainer(train.config(), "cpu").run()
+    half, end = (str(tmp_path / "runs" / "a" / f) for f in ("m005.0.pt", "final.pt"))
+    start = torch.load(half, weights_only=False)
+    monkeypatch.setattr(sys, "argv", [*common, "--marks", "2", "--million", "0.012", "--name", "b", "--p_old", "0.7", "--league", f"{half},{end}", "--target_temp", "0", "--carry", half])
+    t = train.Trainer(train.config(), "cpu")
+    for k, v in t.pi.state_dict().items():
+        assert torch.equal(v, start["raw"][k])
+    assert t.total == start["decisions"] and len(t.pool) == 3
+    assert torch.allclose(t.pool[1]["net.head.weight"], 100 * torch.load(end, weights_only=False)["pi"]["net.head.weight"])
+    fast = t.slot >= 0
+    assert 0.6 < fast.float().mean() < 0.75
+    for _ in range(3):
+        g = t.g
+        assert (g.dly[fast][t.mine[fast]] == train.REACT).all() and (g.dly[fast][~t.mine[fast]] == 6).all()
+        assert torch.allclose(g.nk[fast], torch.tensor(train.NK)) and torch.allclose(g.vm[fast], torch.tensor(float(train.VMAX))) and g.nk[~fast].std() > 0
+        t.bodies(torch.ones(96, dtype=torch.bool))
+    seen = set()
+    for _ in range(20):
+        t.pick_old()
+        seen |= set(t.slot_v)
+    assert seen == {0, 1, 2}
+    t.run()
+    rows = (tmp_path / "runs" / "b" / "log.csv").read_text(encoding="utf-8").splitlines()
+    assert rows[0].startswith("分鐘,") and float(rows[-1].split(",")[0]) >= 10
+    assert not (tmp_path / "runs" / "b" / "m000.2.pt").exists() and (tmp_path / "runs" / "b" / "m005.0.pt").exists()      # 前面的時間點是上一個版本練的
+
+
 def test_goals_are_credited_to_the_old_version_on_the_table(monkeypatch):
     from src import train
     monkeypatch.setattr(sys, "argv", ["train", "--worlds", "64", "--steps", "8", "--mb", "64", "--modes", "1,0,0", "--goal", "0.25", "--p_old", "1.0"])

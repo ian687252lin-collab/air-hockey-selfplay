@@ -42,6 +42,18 @@ def crossing(xs, ys, level=5.0):
     return float("inf")
 
 
+def around(ask, n, start, sure=2.0, level=5.0):
+    """只量打平點附近的幾點（整條曲線的其他點不影響打平點）：從第 start 點往打平的方向走，直到兩邊都有「差距超過 sure 倍 95% 誤差」的點，或走到底。
+    ask(i) 回傳第 i 點的 (每 10 球進幾球, 95% 誤差)；回傳 {第幾點: (y, e)}，一定是連續的一段"""
+    got = {start: ask(start)}
+    clear = lambda i, side: side * (got[i][0] - level) >= sure * got[i][1]
+    while not clear(min(got), 1) and min(got) > 0:
+        got[min(got) - 1] = ask(min(got) - 1)
+    while not clear(max(got), -1) and max(got) < n - 1:
+        got[max(got) + 1] = ask(max(got) + 1)
+    return dict(sorted(got.items()))
+
+
 def even_point(xs, ys, errs, times=2000):
     """打平點和 95% 範圍：每一點照自己的誤差重抽很多次，看打平點會散到哪裡"""
     rnd = random.Random(0)
