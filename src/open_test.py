@@ -21,7 +21,7 @@ from playwright.sync_api import sync_playwright
 
 from src.base import ROOT
 
-LEVELS = ("easy", "mid", "hard", "best")
+LEVELS = ("easy", "mid", "hard", "best", "sharp")
 MODES = ("1 對 1", "2 對 2", "4 人混戰")
 # 滑鼠跟著最近的球左右移動，球近了就往前打；和真人一樣是經過頁面的滑鼠事件
 MOUSE = """() => { const b = g.bon.findIndex(Boolean); if (b < 0) return null;
@@ -39,7 +39,7 @@ def once(edge, mode, level, full=True):
     page.on("console", lambda m: bad.append(f"錯誤訊息：{m.text}") if m.type == "error" else None)
     page.on("request", lambda r: bad.append(f"想連網路：{r.url}") if r.url.startswith(("http", "ws")) else None)
     page.goto((ROOT / "play" / "index.html").as_uri())
-    page.wait_for_function("brain && state == 'menu'")
+    page.wait_for_function("ready && state == 'menu'")
     menu = time.perf_counter() - t0
     page.click(f"#modes button[data-v='{mode}']"), page.click(f"#levels button[data-v='{level}']"), page.click("#mins button[data-v='2']")
     page.click("#go")
@@ -57,7 +57,7 @@ def once(edge, mode, level, full=True):
     end = page.evaluate("state")
     if full and end != "over":
         bad.append(f"沒有打到結果畫面（停在 {end}）")
-    took = page.evaluate("document.querySelector('#facts dd')?.textContent || ''")
+    took = page.evaluate("state == 'over' ? clockOf((g.t - stats.from) / FPS) : ''")
     said = page.evaluate("document.querySelector('#title').textContent")
     b.close()
     return dict(打開到選單=round(menu, 2), 打開到能玩=round(ready, 2), 每秒幾張畫面=round(fps), 結果=said, 打了多久=took, 出錯="；".join(bad))
@@ -107,7 +107,7 @@ def main():
     rows = []
     with sync_playwright() as p:
         for i in range(10):
-            mode, level = i % 3, LEVELS[i % 4]
+            mode, level = i % 3, LEVELS[i % 5]
             rows.append({"第幾次": i + 1, "玩法": MODES[mode], "難度": level, **once(p.chromium, mode, level)})
             print(rows[-1], flush=True)
     wrong, slow = sum(bool(r["出錯"]) for r in rows), max(r["打開到能玩"] for r in rows)

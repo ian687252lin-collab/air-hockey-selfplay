@@ -23,7 +23,6 @@ SUB = 3                       # 每格畫面算幾小步
 FPD = 4                       # AI 每幾格做一次決定（每秒 15 次）
 HIST = 52                     # 記住最近幾格（要比最大延遲＋往回看的 12 格長）
 MAX_DELAY = 36                # 0.6 秒
-DEC_PER_SEC = FPS / FPD
 
 # ---- 尺寸和手感：照真實桌上曲棍球，每個數字的來源在 docs/規則和參數依據.md ----
 RB, RM = 0.041, 0.05          # 球、擊球器半徑（公尺）
@@ -50,6 +49,7 @@ for _kv in filter(None, os.environ.get("HOCKEY", "").split(",")):
     assert _k in globals(), _k
     globals()[_k] = type(globals()[_k])(float(_v))
     print("暫時換掉規則數字", _k, globals()[_k])
+DEC_PER_SEC = FPS / FPD       # 要放在換數字之後，不然 FPD 換了它還是舊的
 
 mat32 = wp.types.matrix(shape=(NB, 2), dtype=float)
 mat42 = wp.types.matrix(shape=(NP, 2), dtype=float)
@@ -320,6 +320,7 @@ class State:
     dly: wp.array2d(dtype=int)         # 反應延遲（格）
     nk: wp.array2d(dtype=float)        # 手的誤差大小
     vm: wp.array2d(dtype=float)        # 最快速度
+    vw: wp.array2d(dtype=int)          # 看畫面的選項（src/view.py）：0 = 原本的；1 = 推算到現在時也算隊友互推；2 = 隊友真正的位置和命令不用猜（即時溝通）；3 = 兩個都要
     # 最近幾格的紀錄
     hbp: wp.array3d(dtype=wp.vec2)
     hbv: wp.array3d(dtype=wp.vec2)
@@ -696,6 +697,7 @@ class Game:
         arr("dly", (W, NP), int, kind=i32, init=16)
         arr("nk", (W, NP), float)
         arr("vm", (W, NP), float, init=VMAX)
+        arr("vw", (W, NP), int, kind=i32, init=0)
         self.x["mode"].copy_(modes)
         self.s, self.fi = s, 0
         self.used = torch.ones(W, NP, dtype=torch.bool, device=device)

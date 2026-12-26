@@ -9,7 +9,7 @@ import argparse
 import torch
 
 from src.attack import Attack
-from src.game import GOAL, GOAL22, MODE_NAMES, NP, RB, RM, VMAX, Game, rotations
+from src.game import FPD, FPS, GOAL, GOAL22, MODE_NAMES, NP, RB, RM, VMAX, Game, rotations
 from src.match import DEV, make
 from src.net import rot_to_world
 from src.train import NK
@@ -27,7 +27,7 @@ def run(a, mode, still, worlds=400, sec=25, seed=5):
     rot, v, cmd = rotations(g.mode), torch.zeros(worlds, NP, DIM, device=DEV), torch.zeros(worlds, NP, 2, device=DEV)
     spot = torch.tensor([[-off, 1 - RM], [off, 1 - RM]], device=DEV)[:n]
     s, tries, goals, held, frames = Attack(g), 0, 0, 0, 0
-    for _ in range(int(sec * 15)):
+    for _ in range(int(sec * FPS // FPD)):
         look(g, v)
         cmd[:, :2 * n] = a(v[:, :2 * n].reshape(-1, DIM)).view(worlds, 2 * n, 2)
         w = rot_to_world(cmd, rot)

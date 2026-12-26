@@ -6,7 +6,7 @@ import sys
 
 import torch
 
-from src.game import FPS, NB, NP, TIME_LIMIT_S, VMAX, Game, rotations
+from src.game import FPD, FPS, NB, NP, TIME_LIMIT_S, VMAX, Game, rotations
 from src.match import DEV, make
 from src.net import rot_to_world
 from src.train import NK
@@ -20,7 +20,7 @@ def measure(path, worlds=300, seed=9):
     g.reset(0.0, pair=1)
     rot, v, W = rotations(g.mode), torch.zeros(worlds, NP, DIM, device=DEV), torch.arange(worlds, device=DEV)
     r = dict(出局區=0, 場上區=0, 進球=0, 出局區球秒=0.0, 全部球秒=0.0)
-    for _ in range(int((TIME_LIMIT_S + 1) * 15)):
+    for _ in range(int((TIME_LIMIT_S + 1) * FPS // FPD)):
         look(g, v)
         cmd = a(v.view(-1, DIM)).view(worlds, NP, 2)
         g.cmd.copy_(rot_to_world(cmd, rot))
@@ -29,8 +29,8 @@ def measure(path, worlds=300, seed=9):
             break
         ball = (g.bon == 1) & live[:, None]
         dead = torch.stack([on[W, g.side[:, b].clamp(0, 3)] == 0 for b in range(NB)], 1) & ball
-        r["出局區球秒"] += dead.sum().item() / 15
-        r["全部球秒"] += ball.sum().item() / 15
+        r["出局區球秒"] += dead.sum().item() / (FPS // FPD)
+        r["全部球秒"] += ball.sum().item() / (FPS // FPD)
         g.advance()
         f, k = g.fouls - fouls, (g.goals.sum() - goals).item()
         cost = (g.lost.sum(1) - lost).sum().item() - k          # 沒進球卻丟的命 = 滿 7 秒丟的

@@ -16,7 +16,7 @@ import torch
 
 from src import game, view
 from src.base import ROOT
-from src.game import MFFA, NP, TIME_LIMIT_S, VMAX, Game, rotations
+from src.game import FPD, FPS, MFFA, NP, TIME_LIMIT_S, VMAX, Game, rotations
 from src.net import NACT, Policy, rot_to_world
 from src.view import DIM, hide_mate, look
 
@@ -35,6 +35,9 @@ class NetAgent:
         self.pi.load_state_dict(k["raw" if raw else "pi"])
         self.temp, self.info = temp, k
         self.blind = bool(k.get("cfg", {}).get("blind", 0))      # 練的時候就看不到隊友
+        c = k.get("cfg", {})
+        self.every = int(c.get("fpd", FPD))                      # 練的時候每幾格想一次；考試照用（play 可以另外指定）
+        self.vw = int(c.get("view", 0) + 2 * c.get("comm", 0))   # 練的時候打開哪些看畫面的選項（src/view.py）
 
     @torch.no_grad()
     def __call__(self, x):
@@ -61,9 +64,12 @@ def seats_of_a(mode, W, device):
 
 
 @torch.no_grad()
-def play(a, b, mode=0, worlds=2000, dly=16, dly_b=None, nk=None, nk_b=None, seed=123, device=DEV, max_s=None, pair=None, solo=False):
-    """甲對乙。混戰時甲 1 個、乙 3 個。每桌剛好打完一場（不會偏好打得快的場）。"""
+def play(a, b, mode=0, worlds=2000, dly=16, dly_b=None, nk=None, nk_b=None, seed=123, device=DEV, max_s=None, pair=None, solo=False, every=None, every_b=None, vw=None, vw_b=None):
+    """甲對乙。混戰時甲 1 個、乙 3 個。每桌剛好打完一場（不會偏好打得快的場）。
+    every = 每幾格想一次（4 = 每秒 15 次）；vw = 看畫面的選項（src/view.py）。不給就照那個 AI 練的時候的設定，考官和舊的 AI 是 4 和 0"""
     from src.train import NK
+    every, every_b = every or getattr(a, "every", FPD), every_b or getattr(b, "every", FPD)
+    step = math.gcd(every, every_b)
     nk = NK if nk is None else nk
     dly_b, nk_b = dly if dly_b is None else dly_b, nk if nk_b is None else nk_b
     g = Game([mode] * worlds, device, seed)
@@ -77,23 +83,24 @@ def play(a, b, mode=0, worlds=2000, dly=16, dly_b=None, nk=None, nk_b=None, seed
     g.dly.copy_(torch.where(mine, dly, dly_b))
     g.nk.copy_(torch.where(mine, nk, nk_b))
     g.vm.fill_(VMAX)
+    g.vw.copy_(torch.where(mine, getattr(a, "vw", 0) if vw is None else vw, getattr(b, "vw", 0) if vw_b is None else vw_b))
     g.reset(0.0, pair=pair)
     rot = rotations(g.mode)
     v = torch.zeros(worlds, NP, DIM, device=device)
     cmd = torch.zeros(worlds, NP, 2, device=device)
-    for t in range(int((max_s or TIME_LIMIT_S + 1) * 15)):
-        if t % 15 == 0:                                      # 打完的桌子、出局的人不用再想（最強考官想一次很久）
+    for f in range(0, int((max_s or TIME_LIMIT_S + 1) * FPS), step):
+        if f % FPS == 0:                                     # 打完的桌子、出局的人不用再想（最強考官想一次很久）
             live = g.used & (g.on == 1) & (g.done == 0)[:, None]
             if not bool(live.any()):
                 break
             ia, ib = (mine & live).nonzero(as_tuple=True), (~mine & live).nonzero(as_tuple=True)
         look(g, v)
-        for z, i in ((a, ia), (b, ib)):
-            if len(i[0]):
+        for z, i, n in ((a, ia, every), (b, ib, every_b)):
+            if len(i[0]) and f % n == 0:                     # 還沒輪到的那一邊照上一次的命令走
                 cmd[i] = z(g, *i) if getattr(z, "needs_game", False) else z(v[i])
         g.cmd.copy_(rot_to_world(cmd, rot))
-        g.advance()
-    n, sec = worlds, g.t.float() / 60
+        g.advance(step)
+    n, sec = worlds, g.t.float() / FPS
     conc = g.goals.float()                                   # 每個方向的球門被進幾球
     r = dict(mode=mode, matches=n, median_s=sec.median().item(), limit=(sec >= TIME_LIMIT_S - 0.1).float().mean().item(),
              late=(g.late[:, 0].sum() / g.late[:, 1].sum().clamp(min=1)).item())

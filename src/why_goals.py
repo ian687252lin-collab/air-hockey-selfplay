@@ -4,11 +4,12 @@
 一次進攻的定義在 src/attack.py：最後碰球的是這一隊，而且球到了對方半場。進的球分成：守的人完全沒碰到、碰到了還是進。
 """
 import argparse
+import math
 
 import torch
 
 from src.attack import Attack
-from src.game import NP, RM, VMAX, Game, rotations
+from src.game import FPD, FPS, NP, RM, VMAX, Game, rotations
 from src.match import DEV, make, seats_of_a
 from src.net import rot_to_world
 from src.train import NK
@@ -18,12 +19,14 @@ DT = 4 / 60        # 兩次決定隔幾秒
 
 
 @torch.no_grad()
-def run(a, b, worlds, dly, dly_b, sec, front=0.0, seed=79):
+def run(a, b, worlds, dly, dly_b, sec, front=0.0, seed=79, nk=NK):
+    every, every_b = getattr(a, "every", FPD), getattr(b, "every", FPD)                 # 每幾格想一次
+    step = math.gcd(every, every_b)
     W = torch.arange(worlds, device=DEV)
     g = Game([0] * worlds, DEV, seed)
     torch.manual_seed(seed)
     mine, _ = seats_of_a(0, worlds, DEV)
-    g.dly.copy_(torch.where(mine, dly, dly_b)), g.nk.fill_(NK), g.vm.fill_(VMAX)
+    g.dly.copy_(torch.where(mine, dly, dly_b)), g.nk.fill_(nk), g.vm.fill_(VMAX)
     g.reset(0.0, pair=2)
     rot, v, cmd = rotations(g.mode), torch.zeros(worlds, NP, DIM, device=DEV), torch.zeros(worlds, NP, 2, device=DEV)
     ia, ib = (mine & g.used).nonzero(as_tuple=True), (~mine & g.used).nonzero(as_tuple=True)
@@ -33,16 +36,19 @@ def run(a, b, worlds, dly, dly_b, sec, front=0.0, seed=79):
     att, conv = torch.zeros(2, device=DEV), torch.zeros(2, device=DEV)
     goals = {k: [] for k in ("scorer", "met", "bank", "speed", "sec", "back", "far")}
     frames, own = 0, torch.zeros(2, 2, device=DEV)                  # own[誰, 哪種] = 送給對方的球：0 自己射門彈回來進的、1 其他自己打進自己的門
-    for _ in range(int(sec * 15)):
+    for t in range(0, int(sec * FPS), step):
         look(g, v)
-        cmd[ia], cmd[ib] = a(v[ia]), b(v[ib])
+        if t % every == 0:
+            cmd[ia] = a(v[ia])
+        if t % every_b == 0:
+            cmd[ib] = b(v[ib])
         w = rot_to_world(cmd, rot)
         if front > 0:                                         # 甲不准退到離球門線 front 公尺以內
             up = torch.where(rot == 0, 1.0, -1.0)
             low = (front + RM - 1 - g.mp[..., 1] * up) / DT
             w[..., 1] = torch.where(mine, torch.maximum(w[..., 1] * up, low) * up, w[..., 1])
         g.cmd.copy_(w)
-        for _ in range(4):
+        for _ in range(step):
             vx0, x0, now = g.bv[:, 0, 0].clone(), g.bp[:, 0, 0].abs().clone(), g.t.clone()
             s.step()
             frames += s.live.sum()
@@ -77,9 +83,10 @@ def main():
     p.add_argument("a"), p.add_argument("b"), p.add_argument("--worlds", type=int, default=200)
     p.add_argument("--dly", type=int, default=16), p.add_argument("--dly_b", type=int, default=6)
     p.add_argument("--sec", type=float, default=60, help="每場只看前幾秒")
+    p.add_argument("--nk", type=float, default=NK, help="手的誤差大小；0 = 不歪")
     p.add_argument("--front", type=float, default=0, help="甲不准退到離球門線幾公尺以內（實驗用）")
     q = p.parse_args()
-    att, conv, x, mins, own = run(make(q.a), make(q.b), q.worlds, q.dly, q.dly_b, q.sec, q.front)
+    att, conv, x, mins, own = run(make(q.a), make(q.b), q.worlds, q.dly, q.dly_b, q.sec, q.front, nk=q.nk)
     more = f"，甲至少離球門線 {q.front} 公尺" if q.front else ""
     print(f"\n{q.a}（反應 {q.dly / 60:.2f} 秒）對 {q.b}（{q.dly_b / 60:.2f} 秒），1 對 1 {q.worlds} 場、各看前 {q.sec:.0f} 秒{more}\n")
     print("| 進攻的人 | 每分鐘進攻 | 成功率 | 每分鐘進球 | 守的人碰到還是進 | 沒碰到的：直接進 | 反彈 | 出手球速 | 出手到進門 | 出手時離自己球門 | 守的人那時離球門 |\n|" + "---|" * 11)

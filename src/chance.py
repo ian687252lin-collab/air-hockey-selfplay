@@ -22,6 +22,12 @@ from src.view import DIM, look
 DEV = "cuda" if torch.cuda.is_available() else "cpu"
 
 
+def body(cfg):
+    """考試的身體（反應幾格、手的誤差）：練的時候身體固定的 AI 就用那個身體，其他是 0.267 秒、手照常"""
+    from src.train import NK, REACT
+    return (cfg["dly"] if cfg.get("dly", -1) >= 0 else REACT), (cfg["nk"] if cfg.get("nk", -1) >= 0 else NK)
+
+
 @lru_cache(4096)
 def win_chance(a, b, p, goals):
     """現在 a 比 b；下一球由 a 進的機會是 p，之後一人一半；剩下的時間平均還會進 goals 球。平手算一半。"""
@@ -72,27 +78,27 @@ def fit_ffa(values, lost, on, first):
 
 
 @torch.no_grad()
-def games_ffa(path, worlds, seed, react=16):
+def games_ffa(path, worlds, seed):
     """混戰自己打自己：每秒記一次每個人的（評分, 丟幾條命, 還在不在），和最後誰拿第一"""
-    from src.train import NK
     a = NetAgent(path, device=DEV)
+    react, nk = body(a.info["cfg"])
     vf, vd = Net(BINS, a.info["width"], a.info.get("past", 0)).to(DEV).eval(), ValueDist(DEV)
     vf.load_state_dict(a.info["vf"])
     g = Game([MFFA] * worlds, DEV, seed)
-    g.dly.fill_(react), g.nk.fill_(NK), g.vm.fill_(VMAX)
+    g.dly.fill_(react), g.nk.fill_(nk), g.vm.fill_(VMAX)
     g.reset(0.0, pair=1)
     rot, v, rows = rotations(g.mode), torch.zeros(worlds, NP, DIM, device=DEV), []
     w = torch.zeros_like(v)
-    for t in range(int((TIME_LIMIT_S + 1) * 15)):
+    for t in range(0, int((TIME_LIMIT_S + 1) * FPS), a.every):
         look(g, v)
-        if t % 15 == 0:
+        if t % FPS == 0:
             if bool((g.done == 1).all()):
                 break
             look(g, w, True)
             rows.append(torch.stack([vd.mean(vf(w.flatten(0, 1))).view(worlds, NP), g.lost.float(), g.on.float(),
                                      (g.done == 0).float()[:, None].expand(-1, NP)], 1))
         g.cmd.copy_(rot_to_world(a(v.flatten(0, 1)).view(worlds, NP, 2), rot))
-        g.advance()
+        g.advance(a.every)
     top = (g.rew >= g.rew.max(1, keepdim=True)[0] - 1e-6).float()
     first = (top / top.sum(1, keepdim=True)).expand(len(rows), -1, -1)
     x = torch.stack(rows)                                    # [秒, 桌, 4 種, 4 人]
@@ -101,20 +107,20 @@ def games_ffa(path, worlds, seed, react=16):
 
 
 @torch.no_grad()
-def games(path, mode, worlds, seed, react=16):
+def games(path, mode, worlds, seed):
     """自己打自己：每秒記一次（評分, 比分, 剩幾秒），再補上下一球是誰進的、最後誰贏"""
-    from src.train import NK
     a = NetAgent(path, device=DEV)
+    react, nk = body(a.info["cfg"])
     vf, vd = Net(BINS, a.info["width"], a.info.get("past", 0)).to(DEV).eval(), ValueDist(DEV)
     vf.load_state_dict(a.info["vf"])
     g = Game([mode] * worlds, DEV, seed)
-    g.dly.fill_(react), g.nk.fill_(NK), g.vm.fill_(VMAX)
+    g.dly.fill_(react), g.nk.fill_(nk), g.vm.fill_(VMAX)
     g.reset(0.0, pair=1)
     rot, v, w = rotations(g.mode), torch.zeros(worlds, NP, DIM, device=DEV), torch.zeros(worlds, NP, DIM, device=DEV)
     use, cmd, rows = g.used.nonzero(as_tuple=True), torch.zeros(worlds, NP, 2, device=DEV), []
-    for t in range(int((TIME_LIMIT_S + 1) * 15)):
+    for t in range(0, int((TIME_LIMIT_S + 1) * FPS), a.every):
         look(g, v)
-        if t % 15 == 0:
+        if t % FPS == 0:
             look(g, w, True)
             rows.append(torch.stack([vd.mean(vf(w[:, 0])), g.lost[:, 2].float(), g.lost[:, 0].float(), TIME_LIMIT_S - g.t.float() / FPS,
                                      (g.done == 0).float()], 1))
@@ -122,7 +128,7 @@ def games(path, mode, worlds, seed, react=16):
                 break
         cmd[use] = a(v[use])
         g.cmd.copy_(rot_to_world(cmd, rot))
-        g.advance()
+        g.advance(a.every)
     x = torch.stack(rows)                                    # [秒, 桌, (評分, 我進, 對手進, 剩幾秒, 還在打)]
     nxt = torch.zeros(x.shape[:2], device=DEV)
     for t in reversed(range(len(x) - 1)):

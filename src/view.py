@@ -3,6 +3,8 @@
 每個座位只拿得到「反應時間之前」的畫面；程式先用同一份規則把那個畫面重新走到現在
 （自己的擊球器照記得的命令走，別人假設照原來的速度走），再算「沒人碰的話，球接下來 1 秒會到哪」。
 真實的現況只有 privileged=1（訓練時的評分網路）看得到。
+每個座位的 vw 可以打開兩個選項（12/27 加的，預設都關，舊的 AI 照舊）：1 = 推算時也算隊友互相推擠；2 = 2 對 2 的隊友即時溝通，
+隊友這段時間真正走到哪、現在正要往哪動，直接知道，不用猜。對手和球還是只有反應時間以前的。
 """
 import torch
 
@@ -61,6 +63,9 @@ def k_view(s: State, fi: int, privileged: int, out: wp.array3d(dtype=float)):
         m[j] = s.hmp[f0, w, j]
         mv[j] = (m[j] - s.hmp[f1, w, j]) * float(FPS)
     mine = s.hmv[f0, w, k]
+    push = mode == 1 and (s.vw[w, k] & 1) == 1
+    talk = mode == 1 and (s.vw[w, k] & 2) == 2 and privileged == 0
+    pal = k ^ 1                                      # 2 對 2 的隊友
 
     # ---- 重新走到現在 ----
     skip = wp.max(delay - s.age[w], 0)               # 剛開局：開局以前沒有真的走過，不用補走
@@ -78,8 +83,26 @@ def k_view(s: State, fi: int, privileged: int, out: wp.array3d(dtype=float)):
                     if j == k:
                         mine = drive(mine, c, H)
                         m[j] = to_world(clamp_zone(to_ego(m[j] + mine * H, r), mode), r)
+                    elif talk and j == pal:          # 每格只記一次位置，中間的小步照直線走
+                        q0 = s.hmp[(f0 + f) % HIST, w, j]
+                        m[j] = q0 + (s.hmp[(f0 + 1 + f) % HIST, w, j] - q0) * (float(sub + 1) / float(SUB))
                     else:
                         m[j] = to_world(clamp_zone(to_ego(m[j] + mv[j] * H, r), mode), r)
+            if push:                                 # 同 src/game.py：兩個隊友疊在一起時各讓一半；隊友的位置是真的，就只有自己讓
+                for a in range(2):
+                    i = 2 * a
+                    d = m[i] - m[i + 1]
+                    L = wp.length(d)
+                    if on[i] == 1 and on[i + 1] == 1 and L < 2.0 * RM:
+                        n = wp.vec2(1.0, 0.0)
+                        if L > 1.0e-6:
+                            n = d / L
+                        if talk and i == 2 * (k // 2):
+                            away = wp.where(k == i, 2.0 * RM - L, L - 2.0 * RM)
+                            m[k] = to_world(clamp_zone(to_ego(m[k] + n * away, i), mode), i)
+                        else:
+                            m[i] = to_world(clamp_zone(to_ego(m[i] + n * (RM - 0.5 * L), i), mode), i)
+                            m[i + 1] = to_world(clamp_zone(to_ego(m[i + 1] - n * (RM - 0.5 * L), i), mode), i)
             for a in range(NB):
                 for b in range(a):
                     if alive[a] == 1 and alive[b] == 1:
@@ -102,6 +125,9 @@ def k_view(s: State, fi: int, privileged: int, out: wp.array3d(dtype=float)):
                     bv[b] = v
                     if g >= 0:
                         gone[b] = g
+
+    if talk and on[pal] == 1:                        # 隊友現在真正的速度
+        mv[pal] = (s.hmp[fi, w, pal] - s.hmp[(fi - 1 + HIST) % HIST, w, pal]) * float(FPS)
 
     # ---- 自己 ----
     me = to_ego(m[k], rot)
@@ -168,6 +194,10 @@ def k_view(s: State, fi: int, privileged: int, out: wp.array3d(dtype=float)):
                 out[w, k, o + 5] = pj[1]
                 out[w, k, o + 6] = vj[0]
                 out[w, k, o + 7] = vj[1]
+                if talk and j == pal:                # 隊友正要往哪動
+                    cj = to_ego(s.cmd[w, j], rot)
+                    out[w, k, o + 12] = cj[0] / VMAX
+                    out[w, k, o + 13] = cj[1] / VMAX
                 if privileged == 1:
                     nj = to_ego(s.mn[w, j], rot)
                     out[w, k, o + 12] = float(s.dly[w, j]) / 24.0

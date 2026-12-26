@@ -1,6 +1,7 @@
 """網頁版（手機也能玩）和原版逐格比對：同樣的局面，規則、AI 看到的畫面、AI 的決定都要一樣。用電腦內建的 Edge 跑網頁程式。"""
 import json
 import sys
+from contextlib import contextmanager
 from pathlib import Path
 
 import pytest
@@ -39,11 +40,24 @@ def page(browser):
     return q
 
 
+@contextmanager
+def web_page(browser, w=1500, h=860, touch=False):
+    """打開遊戲、等 AI 載入好；bad 收集網頁上的錯誤"""
+    c = browser.new_context(viewport=dict(width=w, height=h), has_touch=touch, is_mobile=touch)
+    q, bad = c.new_page(), []
+    q.on("pageerror", lambda e: bad.append(str(e)))
+    q.goto((ROOT / "play" / "index.html").as_uri())
+    q.wait_for_function("ready && state == 'menu'")
+    yield q, bad
+    c.close()
+
+
 def positions(mode, seed):
-    """打到一半的各種局面：每個人反應、手、速度都不同，大家往球衝（多一點碰撞、進球和擠在一起）"""
+    """打到一半的各種局面：每個人反應、手、速度、看畫面的選項都不同，大家往球衝（多一點碰撞、進球和擠在一起）"""
     g = Game([mode] * W, "cpu", seed)
     r = torch.Generator().manual_seed(seed)
     g.dly.copy_(torch.randint(0, 37, (W, NP), generator=r)), g.nk.copy_(torch.rand(W, NP, generator=r) * .4), g.vm.copy_((.8 + .2 * torch.rand(W, NP, generator=r)) * VMAX)
+    g.vw.copy_(torch.randint(0, 4, (W, NP), generator=r))
     g.reset(1.0)
     for i in range(30):
         to = g.bp[:, :1] - g.mp + .3 * torch.randn(W, NP, 2, generator=r)
@@ -53,7 +67,7 @@ def positions(mode, seed):
 
 
 def rows(g):
-    x = {n: g.x[n].tolist() for n in ("mode", "bp", "bv", "bon", "mp", "mv", "mn", "cmd", "on", "lost", "t", "age", "done", "rew", "goals", "touch", "side", "hold", "fouls", "dly", "nk", "vm")}
+    x = {n: g.x[n].tolist() for n in ("mode", "bp", "bv", "bon", "mp", "mv", "mn", "cmd", "on", "lost", "t", "age", "done", "rew", "goals", "touch", "side", "hold", "fouls", "dly", "nk", "vm", "vw")}
     h = {n: g.x["h" + n].tolist() for n in HISTORY}
     return [{**{n: v[w] for n, v in x.items()}, "fi": g.fi, "hist": [{n: h[n][f][w] for n in HISTORY} for f in range(HIST)]} for w in range(W)]
 
@@ -79,12 +93,12 @@ def test_same_view_and_same_physics(page, mode):
 
 
 def test_same_network_and_same_winning_chance(page):
-    """三個難度裡最強的那個：網路輸出、選的動作、「贏的機會」都要一樣（網頁用半精度存，允許一點點誤差）"""
-    k = web_export.load(web_export.LEVELS[-1][3])
+    """大師：網路輸出、選的動作、「贏的機會」都要一樣（網頁用半精度存，允許一點點誤差）"""
+    k = web_export.load(web_export.JUDGE)
     pi, vf, vd = Policy(k["kind"], k["width"]), Net(BINS, k["width"]), ValueDist("cpu")
     pi.load_state_dict(k["pi"]), vf.load_state_dict(k["vf"])
-    page.add_script_tag(path=str(ROOT / "play" / f"ai_{web_export.LEVELS[-1][0]}.js"))
-    page.evaluate("id => { window.PI = new Hockey.Net(AIS[id]) }", web_export.LEVELS[-1][0])
+    page.add_script_tag(path=str(ROOT / "play" / "ai_best.js"))
+    page.evaluate("() => { window.PI = new Hockey.Net(AIS.best) }")
     for mode in range(3):
         g = positions(mode, 5)
         x, now = look(g, torch.zeros(W, NP, DIM)).clone(), look(g, torch.zeros(W, NP, DIM), True).clone()
@@ -136,6 +150,9 @@ def test_phone_can_play_a_whole_game(browser):
             q.click("#again")
             q.wait_for_function("() => state == 'play'")
         q.evaluate("() => { g.t = TIME_LIMIT_S * FPS - 5; wait = 0 }")
+        q.wait_for_function("() => clip || state == 'over'")
+        if q.evaluate("() => !!clip"):                                          # 最後一球的慢動作：按一下球桌就跳過
+            q.touchscreen.tap(195, 420)
         q.wait_for_function("() => state == 'over'")
         assert q.inner_text("#title") and q.is_visible("#again")
         q.click("#home")
@@ -143,7 +160,9 @@ def test_phone_can_play_a_whole_game(browser):
     c.close()
 
 
-def test_every_level_has_its_file():
+def test_every_level_has_its_file_and_its_own_body():
+    said = json.loads((ROOT / "play" / "ai.js").read_text(encoding="utf-8").splitlines()[2].removeprefix("const LEVELS=").removesuffix(";"))
+    assert said == [web_export.about(*q) for q in web_export.LEVELS]
     for i, *_ in web_export.LEVELS:
         assert (ROOT / "play" / f"ai_{i}.js").read_text(encoding="utf-8").splitlines()[1].startswith(f"AIS.{i}=")
 
@@ -164,8 +183,9 @@ def test_awkward_players(browser):
     q.click("#go")
     q.wait_for_function("() => state == 'play' && wait == 0")
     # 命令一直指到中線另一邊，再往回拉：退 10 公分要和從停著開始一樣快（5 格左右，以前要 11 格）
+    q.evaluate("async () => { window.nets = await load(match); window.again = () => { table(quick(true), nets); state = 'play' } }")
     back = q.evaluate("""() => { const real = requestAnimationFrame; window.requestAnimationFrame = () => 0;
-      const pull = over => { table(true); wait = 0; g.mp[0] = [0, -RM]; g.mv[0] = [0, 0]; target = [0, over]; for (let i = 0; i < 60; i++) { g.hold.fill(0); step(); wait = 0 }
+      const pull = over => { again(); wait = 0; g.mp[0] = [0, -RM]; g.mv[0] = [0, 0]; target = [0, over]; for (let i = 0; i < 60; i++) { g.hold.fill(0); step(); wait = 0 }
         const y = g.mp[0][1]; target = [0, y - .5]; let n = 0; while (g.mp[0][1] > y - .1 && n < 40) { step(); wait = 0; n++ } return n };
       const r = [pull(-RM), pull(.3)]; window.requestAnimationFrame = real; real(loop); return r }""")
     assert back[1] <= back[0] + 2, back
@@ -178,7 +198,7 @@ def test_awkward_players(browser):
     assert q.evaluate("() => target[0]") > 0
     f.send("Input.dispatchTouchEvent", dict(type="touchEnd", touchPoints=[]))
     # 停頓時上一格和這一格要一樣，畫面才不會抖
-    assert q.evaluate("() => { table(true); wait = 5; g.mp[0] = [.1, -.5]; step(); return before.mp[0][0] == g.mp[0][0] }")
+    assert q.evaluate("() => { again(); wait = 5; g.mp[0] = [.1, -.5]; step(); return before.mp[0][0] == g.mp[0][0] }")
     q.set_viewport_size(dict(width=664, height=390))                             # 橫放：看不到球桌，要自動暫停
     q.wait_for_function("() => state == 'pause'")
     assert not bad, bad
@@ -203,7 +223,7 @@ def test_master_does_not_stall(browser):
     q = browser.new_page()
     for f in ("ai.js", "ai_best.js", "engine.js"):
         q.add_script_tag(path=str(ROOT / "play" / f))
-    assert q.evaluate("LEVELS.filter(l => l.calm).map(l => l.id)") == ["best"]
+    assert q.evaluate("LEVELS.filter(l => l.hurry).map(l => l.id)") == ["best"]
     hurry = "([m, n]) => { const x = new Float32Array(n).fill(.1); x[SELF + 3 * ENT + 2] = -.5; return Array.from(Hockey.hurry(m, x)).flatMap((v, j) => Math.abs(v - .1) < 1e-6 ? [] : [j]) }".replace("SELF", str(view.SELF)).replace("ENT", str(view.ENT))
     ball = view.SELF + 3 * view.ENT
     changed = [set(q.evaluate(hurry, [m, DIM])) - {ball + 2} for m in range(3)]
@@ -212,3 +232,70 @@ def test_master_does_not_stall(browser):
         old, new = (q.evaluate(WAITS, [mode, score, z]) for z in (False, True))
         print(f"玩法 {mode}：拖 {old:.1f} 秒 → {new:.1f} 秒")
         assert new < 2.5 < old - 1, f"玩法 {mode}：原本 {old:.1f} 秒，現在 {new:.1f} 秒"
+
+
+ROBOT = """() => { const send = (type, w) => { const r = cv.getBoundingClientRect(); $('#stage').dispatchEvent(new PointerEvent(type, { bubbles: true, clientX: r.left + cx + w[0] * U, clientY: r.top + cy - w[1] * U, pointerType: 'mouse', pointerId: 7 })) };
+  let seen = null, at = 0; setInterval(() => { const n = performance.now(); if (state != 'exam') return; const { part, t } = Exam.now;
+    if (part == 'react' && !t.done) { if (seen !== t) { seen = t; if (t.x == null) send('pointermove', [0, -.7]) } if (t.shown && !t.went && n - t.shown > 150) { t.went = 1; send('pointermove', [t.x + t.side * .06, -.7]) } }
+    if (part == 'aim' && n > at) { const to = (t.n % 2 ? 1 : -1) * [.25, .45, .7][t.i] / 2; if (Math.abs(g.mp[0][0] - to) < .02) { send('pointerdown', [to, -.5]); at = n + 60 } else send('pointermove', [to, -.5]) } }, 8) }"""
+
+
+def test_exam_lab_and_custom_work_from_start_to_end(browser):
+    """測驗自己：機器人走完三關，量到的反應要對（它固定晚 0.15 秒動）；重現實驗會一場接一場；自訂比賽照選的身體打"""
+    with web_page(browser) as (q, bad):
+        q.evaluate("() => { Math.random = (r => () => state == 'exam' ? 0 : r())(Math.random); Object.assign(Exam.run, { reacts: 3, taps: 5, rivals: ['easy', 'sharp'], mins: .05 }) }")
+        q.click(".more [data-page=exam]")
+        q.click("#e-go")
+        q.wait_for_function("state == 'card'")
+        q.evaluate(ROBOT)
+        for _ in range(2):                                                      # 第 1、2 關
+            q.click("#again")
+            q.wait_for_function("state == 'exam'")
+            q.wait_for_function("state == 'card'", timeout=20000)
+        for _ in range(2):                                                      # 第 3 關：打兩個 AI
+            q.click("#again")
+            q.wait_for_function("state == 'play'")
+            q.wait_for_function("state == 'card'", timeout=20000)
+        r = q.evaluate("Exam.result")
+        assert len(r["react"]) == 3 and all(150 <= v < 230 for v in r["react"]), r["react"]
+        assert len(r["aim"]) == 3 and all(a["bits"] > 5 and not a["miss"] for a in r["aim"]) and [p["id"] for p in r["play"]] == ["easy", "sharp"]
+        q.click("#again")
+        q.wait_for_function("state == 'menu' && !$('#e-old').hidden")
+        assert "反應：0." in q.evaluate("Exam.text()")
+        # 和大師打成平手 -> 實力就是大師；每場都大勝 -> 比最強的還強
+        same, top = q.evaluate("""() => { const ids = LEVELS.map(l => l.id), at = s => { Exam.result = { ...Exam.result, play: ids.map(id => { const p = 1 / (1 + Math.exp(STRENGTH[id] - s)); return { id, me: Math.round(200 * p), ai: Math.round(200 * (1 - p)) } }) }; return Exam.rank().s }; return [at(0), at(3)] }""")
+        assert abs(same) < .05 and 2.5 < top < 3.2, (same, top)
+
+        q.click("#p-exam .back")
+        q.click(".more [data-page=lab]")
+        q.click("#l-list .test:nth-child(2) .foot .small")
+        q.wait_for_function("state == 'play'")
+        assert q.evaluate("[g.dly.slice(0, 2), g.nk.slice(0, 2).map(v => +v.toFixed(2)), seats.map(s => s.ai)]") == [[16, 6], [.28, .28], ["best", "mid"]]
+        q.evaluate("() => { g.lost[2] = 6; g.lost[0] = 3; g.t = TIME_LIMIT_S * FPS - 5; wait = 0 }")
+        q.wait_for_function("$('#l-text').textContent.includes('第 2 場，藍 6 紅 3')")
+        q.click("#pause")
+        q.click("#home")
+        q.wait_for_function("state == 'menu' && $('#strip').hidden")
+
+        q.click("#p-lab .back")
+        q.click(".more [data-page=custom]")
+        q.click("#c-modes button[data-v='1']")
+        q.click("#c-seats .seat:nth-child(4) summary")
+        q.click("#c-seats .seat:nth-child(4) .seg button[data-v=sharp]")
+        q.evaluate("() => { const i = document.querySelectorAll('#c-seats .seat:nth-child(4) input')[0]; i.value = 30; i.oninput() }")
+        assert "沒練過" in q.evaluate("$('#c-seats .seat:nth-child(4) .alarm').textContent")
+        q.click("#c-go")
+        q.wait_for_function("state == 'play'")
+        assert q.evaluate("[seats.map(s => s.ai || 'me'), g.dly[3], g.nk[3], seats[3].every]") == [["me", "mid", "mid", "sharp"], 30, 0, 2]
+    assert not bad, bad
+
+
+def test_buttons_fit_on_small_phones(browser):
+    """小手機上，選單的每個按鈕都要看得到全部，不會超出螢幕"""
+    for w, h in ((360, 640), (390, 664), (320, 568)):
+        with web_page(browser, w, h, True) as (q, bad):
+            for name in ("home", "custom", "lab", "exam"):
+                q.evaluate("n => page(n)", name)
+                wide = q.evaluate("n => [...document.querySelectorAll('#p-' + n + ' button, #p-' + n + ' .seg')].filter(b => b.offsetParent && (b.getBoundingClientRect().right > innerWidth - 4 || b.getBoundingClientRect().left < 4)).map(b => b.textContent)", name)
+                assert not wide, (w, name, wide)
+        assert not bad, bad

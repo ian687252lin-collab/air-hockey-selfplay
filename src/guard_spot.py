@@ -6,7 +6,7 @@ import argparse
 
 import torch
 
-from src.game import NP, RM, VMAX, Game, rotations
+from src.game import FPD, FPS, NP, RM, VMAX, Game, rotations
 from src.match import DEV, NetAgent
 from src.net import rot_to_world
 from src.train import NK
@@ -22,7 +22,7 @@ def run(a, worlds, seconds=45, seed=79):
     rot, v, cmd = rotations(g.mode), torch.zeros(worlds, NP, DIM, device=DEV), torch.zeros(worlds, NP, 2, device=DEV)
     ia = g.used.nonzero(as_tuple=True)
     far, off = [], []
-    for _ in range(seconds * 15):
+    for _ in range(seconds * FPS // FPD):
         look(g, v)
         cmd[ia] = a(v[ia])
         g.cmd.copy_(rot_to_world(cmd, rot))

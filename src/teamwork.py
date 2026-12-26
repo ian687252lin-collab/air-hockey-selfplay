@@ -11,7 +11,7 @@ import torch
 
 from src.attack import Attack
 from src.base import ROOT
-from src.game import GOAL22, NP, RB, RM, VMAX, Game, rotations
+from src.game import FPD, FPS, GOAL22, NP, RB, RM, VMAX, Game, rotations
 from src.match import DEV, make
 from src.net import rot_to_world
 from src.train import NK
@@ -21,10 +21,11 @@ NX, NY = 25, 25            # 站位圖把半場切成幾格（寬 1 公尺、深
 
 
 @torch.no_grad()
-def run(a, worlds, sec, dly=16, seed=80):
+def run(a, worlds, sec, dly=16, seed=80, nk=NK):
+    every = getattr(a, "every", FPD)                                         # 每幾格想一次
     g = Game([1] * worlds, DEV, seed)
     torch.manual_seed(seed)
-    g.dly.fill_(dly), g.nk.fill_(NK), g.vm.fill_(VMAX)
+    g.dly.fill_(dly), g.nk.fill_(nk), g.vm.fill_(VMAX)
     g.reset(0.0)
     W, rot = torch.arange(worlds, device=DEV), rotations(g.mode)
     v, cmd = torch.zeros(worlds, NP, DIM, device=DEV), torch.zeros(worlds, NP, 2, device=DEV)
@@ -36,11 +37,11 @@ def run(a, worlds, sec, dly=16, seed=80):
     count, scored, touches = torch.zeros(2, device=DEV), torch.zeros(2, device=DEV), []
     heat = torch.zeros(3, NX * NY, device=DEV)     # 球在對面：後面那個、前面那個；球在自己這邊：沒有去處理球的那個
     back, front, apart, rest, cover, frames = [], [], [], [], [], 0
-    for _ in range(int(sec * 15)):
+    for _ in range(int(sec * FPS / every)):
         look(g, v)
         cmd[ia] = a(v[ia])
         g.cmd.copy_(rot_to_world(cmd, rot))
-        for f in range(4):
+        for f in range(every):
             at.step()
             frames += at.live.sum()
             scored += torch.bincount(shot[at.won & (shot >= 0)], minlength=2)

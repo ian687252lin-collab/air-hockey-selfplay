@@ -6,7 +6,7 @@ import argparse
 
 import torch
 
-from src.game import FPS, HOLD_S, NK, NP, RB, RM, VMAX, Game, half_x, rotations  # noqa: F401
+from src.game import FPD, FPS, HOLD_S, NK, NP, RB, RM, VMAX, Game, half_x, rotations  # noqa: F401
 from src.match import DEV, make
 from src.net import rot_to_world
 from src.view import DIM, look
@@ -24,7 +24,7 @@ def main():
     g.reset(0.0)
     rot, v, cmd = rotations(g.mode), torch.zeros(W, NP, DIM, device=DEV), torch.zeros(W, NP, 2, device=DEV)
     ia, rows, slow, n = g.used.nonzero(as_tuple=True), [], 0.0, 0
-    for _ in range(int(q.sec * 15)):
+    for _ in range(int(q.sec * FPS // FPD)):
         look(g, v)
         cmd[ia] = a(v[ia])
         g.cmd.copy_(rot_to_world(cmd, rot))

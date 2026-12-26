@@ -17,7 +17,7 @@ import torch
 from torch.func import functional_call, vmap
 
 from src.base import ROOT, full_speed
-from src.game import DEC_PER_SEC, FPS, M22, MFFA, NK, NP, TIME_LIMIT_S, VMAX, Game, rotations
+from src.game import FPD, FPS, M22, MFFA, NK, NP, TIME_LIMIT_S, VMAX, Game, rotations
 from src.net import BINS, Net, Policy, ValueDist, count, grow, rot_to_world
 from src.view import DIM, OLD_FLAG, hide_mate, look
 
@@ -49,6 +49,11 @@ def config():
     a("--goal", type=float, default=0.0, help="1 對 1、2 對 2 改成每進一球 +這麼多、失一球 -這麼多，不看整場輸贏；0 = 只看整場輸贏")
     a("--gamma_goal", type=float, default=0.995, help="有 --goal 時，1 對 1、2 對 2 看多遠（0.995 約 13 秒；進球大約 20 秒一次）；混戰照 --gamma")
     a("--goal_ffa", type=float, default=0.0, help="混戰改成每丟一條命 -這麼多、其他還在場上的人平分 +這麼多，不看名次；0 = 只看名次")
+    a("--next", type=int, default=0, help="1 = 1 對 1、2 對 2 只看下一球是誰進的：我進 +1、對方進 -1，時間不打折；打滿 7 分鐘就用評分網路估的分數接下去。要配 --goal")
+    a("--warm", type=float, default=0, help="前幾百萬次決定只練評分網路、策略不動（換打分方式接著練時用，免得一開始照錯的評分亂學）")
+    a("--fpd", type=int, default=FPD, help="每幾格想一次：4 = 每秒 15 次，2 = 每秒 30 次（考試會照用）")
+    a("--view", type=int, default=0, help="1 = 推算到現在時，也算 2 對 2 隊友互相推擠")
+    a("--comm", type=int, default=0, help="1 = 2 對 2 的隊友即時溝通：知道隊友真正在哪、正要往哪動")
     a("--past", type=int, default=0, help="1 = 也看沒推算過的舊畫面（反應時間之前，再往回 12 格）")
     a("--p_old", type=float, default=0.25)
     a("--p_mid", type=float, default=0.7)
@@ -88,7 +93,9 @@ class Trainer:
         s.g = Game(modes, device, c.seed)
         s.g.p_drop = c.p_drop
         if c.target:
-            c.p_old, c.dly, c.nk = 1.0, REACT, NK      # 和考試一樣的身體
+            c.p_old, c.dly, c.nk = 1.0, REACT if c.dly < 0 else c.dly, NK if c.nk < 0 else c.nk      # 和考試一樣的身體
+        s.g.vw.fill_(c.view + 2 * c.comm)
+        s.own = (c.dly if c.dly >= 0 else REACT, c.nk if c.nk >= 0 else NK)      # 考試時自己的反應、手的誤差（陪練、慢打快的桌子用）
         s.rot = rotations(modes.to(device))
         s.seat = s.g.used.flatten().nonzero()[:, 0]            # 有人坐的座位
         s.A = len(s.seat)
@@ -111,10 +118,14 @@ class Trainer:
             k = torch.load(c.init or c.carry, map_location=device, weights_only=False)
             same = grow if c.past and not k.get("past", 0) else dict
             s.pi.load_state_dict(same(k["raw"])), s.vf.load_state_dict(same(k["vf"]))
+            if c.comm and not k["cfg"].get("comm", 0):
+                with torch.no_grad():
+                    s.pi.net.ent[0].weight[:, 12:14] = 0         # 隊友的命令放在這兩格，以前固定是 0、權重沒練過：先歸零，一開始打法才不變
         s.ema = copy.deepcopy(s.pi)
         s.opt = torch.optim.Adam([*s.pi.parameters(), *s.vf.parameters()], lr=c.lr, eps=1e-5, fused=True)
         s.vd = ValueDist(device)
-        s.gam = torch.where(s.smode == MFFA, c.gamma_goal if c.goal_ffa > 0 else c.gamma, c.gamma_goal if c.goal > 0 else c.gamma)
+        s.gam = torch.where(s.smode == MFFA, c.gamma_goal if c.goal_ffa > 0 else c.gamma, 1.0 if c.next else c.gamma_goal if c.goal > 0 else c.gamma)
+        s.adv_w = torch.where((s.smode != MFFA) & bool(c.next), c.goal, 1.0)       # 只看下一球時分數是 ±1：學的時候縮回和混戰一樣的大小
         s.pool, s.wr, s.slot_v = [], [], [0] * 4
         s.wf = []                                  # 自己 0.267 秒打「快的舊版」的進球比例；-1 = 還沒量過
         s.slot_par = {k: torch.stack([v] * 4) for k, v in s.pi.state_dict().items()}
@@ -156,18 +167,18 @@ class Trainer:
             k = torch.arange(NP, device=s.dev)[None]
             side = torch.randint(0, 4, (W, 1), device=s.dev)
             slow = torch.where(g.mode[:, None] == MFFA, k == side, s.rot == side % 2 * 2)
-            fd = torch.where(slow, REACT, torch.randint(4, 9, (W, NP), device=s.dev, dtype=torch.int32))
+            fd = torch.where(slow, s.own[0], torch.randint(4, 9, (W, NP), device=s.dev, dtype=torch.int32))
             d = torch.where(torch.rand(W, 1, device=s.dev) < c.p_fast, fd, d).int()
-        d = torch.where(s.weak[:, None], torch.where(s.mine, REACT, torch.randint(4, 9, (W, NP), device=s.dev, dtype=torch.int32)), d).int()
+        d = torch.where(s.weak[:, None], torch.where(s.mine, s.own[0], torch.randint(4, 9, (W, NP), device=s.dev, dtype=torch.int32)), d).int()
         if c.league:
-            d = torch.where(s.slot[:, None] >= 0, torch.where(s.mine, REACT, 6), d).int()
+            d = torch.where(s.slot[:, None] >= 0, torch.where(s.mine, s.own[0], 6), d).int()
         if c.target and c.target_dly >= 0:
             d = torch.where(s.mine, d, c.target_dly).int()
         nk = NK * (0.5 + torch.rand(W, NP, device=s.dev)) if c.nk < 0 else torch.full((W, NP), c.nk, device=s.dev)
         low = 1.0 if c.target else c.vm_min
         vm = VMAX * (low + (1 - low) * torch.rand(W, NP, device=s.dev))
         if c.league:                               # 陪練的桌子：手和速度也照考試
-            nk, vm = torch.where(s.slot[:, None] >= 0, NK, nk), torch.where(s.slot[:, None] >= 0, VMAX, vm)
+            nk, vm = torch.where(s.slot[:, None] >= 0, s.own[1], nk), torch.where(s.slot[:, None] >= 0, VMAX, vm)
         m = which[:, None]
         if c.style > 0:                            # 同一隊風格一樣；混戰每個人自己一種
             q = c.style * (2 * torch.rand(W, NP, device=s.dev) - 1) * (torch.rand(W, NP, device=s.dev) < 0.5)
@@ -226,7 +237,7 @@ class Trainer:
             b["ok"][t] = (g.on.flatten()[s.seat] == 1) & ~s.old_seat
             g.cmd.view(-1, 2)[s.seat] = rot_to_world(s.pi.command(a), s.srot)
             lost, on = g.lost.clone(), g.on.clone()
-            g.advance()
+            g.advance(c.fpd)
             end = g.end.flatten()[s.seat] == 1
             b["end"][t] = end
             b["r"][t] = g.rew.flatten()[s.seat] * end
@@ -234,6 +245,11 @@ class Trainer:
                 b["r"][t] = torch.where(s.smode == MFFA, b["r"][t], c.goal * s.goal_diff(g.lost - lost))
             if c.goal_ffa > 0:
                 b["r"][t] = torch.where(s.smode == MFFA, c.goal_ffa * s.life_diff(g.lost - lost, on), b["r"][t])
+            if c.next:
+                two, d = s.smode != MFFA, s.goal_diff(g.lost - lost)
+                late = ((g.done == 1) & (g.t >= int(TIME_LIMIT_S * FPS)))[:, None].expand(-1, NP).flatten()[s.seat] & (d == 0)
+                b["r"][t] = torch.where(two, torch.where(late, b["v"][t], d), b["r"][t])        # 時間到：不好不壞（分數 = 原本的估計）
+                b["end"][t] |= two & (d != 0)                       # 進球就算一段結束，後面的球不往回算
             if s.old_idx is not None:                              # 進球算給當時在場上的那個舊版（一場常常跨好幾個舊版）
                 dl = (g.lost - lost).float()
                 ffa = g.mode == MFFA
@@ -285,7 +301,7 @@ class Trainer:
         ret = adv + b["v"][:T]
         idx = b["ok"].flatten().nonzero()[:, 0]
         x, y, a, logp0 = b["x"].flatten(0, 1), b["y"].flatten(0, 1), b["a"].flatten(0, 1), b["logp"].flatten()
-        adv, ret = adv.flatten(), ret.flatten()
+        adv, ret = (adv * s.adv_w).flatten(), ret.flatten()
         A = adv[idx]
         ev = 1 - (ret[idx] - b["v"][:T].flatten()[idx]).var() / ret[idx].var().clamp(min=1e-8)
         keep = idx if c.keep >= 1 else idx[A.abs() >= A.abs().kthvalue(max(1, int(len(A) * (1 - c.keep))))[0]]
@@ -293,7 +309,7 @@ class Trainer:
         ent_c = c.ent * (c.ent_end / c.ent) ** frac
         for q in s.opt.param_groups:
             q["lr"] = c.lr * max((1 - frac) ** c.lr_pow, 0.03)
-        log = []
+        log, warm = [], s.total < c.warm * 1e6
         for _ in range(c.epochs):
             pv = idx[torch.randperm(len(idx), device=s.dev)]
             pa = keep[torch.randperm(len(keep), device=s.dev)]
@@ -307,7 +323,7 @@ class Trainer:
                 ad = (adv[ia] - A.mean()) / sd
                 pg = -torch.min(ad * lr.exp(), ad * lr.exp().clamp(1 - c.clip, 1 + c.clip)).mean()
                 vl = s.vd.loss(v, ret[iv]).mean()
-                loss = pg - ent_c * H + 0.5 * vl
+                loss = 0.5 * vl if warm else pg - ent_c * H + 0.5 * vl
                 s.opt.zero_grad(set_to_none=True)
                 loss.backward()
                 torch.nn.utils.clip_grad_norm_(s.pi.parameters(), 0.5)
@@ -407,7 +423,7 @@ class Trainer:
                 dt, tl = time.time() - tl, time.time()
                 st = {k: float(v) for k, v in s.stat.items()}
                 gl = s.g.goals.sum().item()
-                mins = (it - it0) * c.steps * c.worlds / DEC_PER_SEC / 60
+                mins = (it - it0) * c.steps * c.worlds * c.fpd / FPS / 60
                 row = [round(el, 2), s.total, round((s.total - n0) / dt), int(st["matches"]),
                        round((gl - g0) / max(mins, 1e-9), 2), round(mins * 60 / max(st["matches"], 1), 1),
                        round(st["limit"] / max(st["matches"], 1), 3), round(L[2], 2), round(L[3], 4), round(L[4], 3),

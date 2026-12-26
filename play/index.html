@@ -11,19 +11,49 @@
 </head>
 <body data-state="menu">
 <main id="app">
-  <aside id="menu" aria-label="開始">
-    <h1>桌上曲棍球 <b>AI</b></h1>
-    <p class="lead">它沒看過人打球，全靠和自己對打學會。</p>
-    <div class="modes" id="modes" role="radiogroup" aria-label="玩法">
-      <button data-v="0" role="radio"><svg viewBox="0 0 40 56" aria-hidden="true"><rect x="4" y="2" width="32" height="52" rx="6"/><path d="M4 28h32"/><circle class="b" cx="20" cy="43" r="5"/><circle class="r" cx="20" cy="13" r="5"/></svg><span>1 對 1</span></button>
-      <button data-v="1" role="radio"><svg viewBox="0 0 40 56" aria-hidden="true"><rect x="4" y="2" width="32" height="52" rx="6"/><path d="M4 28h32"/><circle class="b" cx="13" cy="43" r="4.5"/><circle class="b" cx="27" cy="43" r="4.5"/><circle class="r" cx="13" cy="13" r="4.5"/><circle class="r" cx="27" cy="13" r="4.5"/></svg><span>2 對 2</span></button>
-      <button data-v="2" role="radio"><svg viewBox="0 0 56 56" aria-hidden="true"><rect x="2" y="2" width="52" height="52" rx="10"/><path d="M5 5l46 46M51 5L5 51"/><circle class="b" cx="28" cy="45" r="4.5"/><circle class="r" cx="45" cy="28" r="4.5"/><circle class="o" cx="28" cy="11" r="4.5"/><circle class="v" cx="11" cy="28" r="4.5"/></svg><span>4 人混戰</span></button>
-    </div>
-    <p class="rule" id="rule"></p>
-    <div class="field"><span class="label">AI 有多強</span><div class="seg" id="levels" role="radiogroup" aria-label="AI 有多強"></div></div>
-    <div class="field"><span class="label">一場最多</span><div class="seg" id="mins" role="radiogroup" aria-label="一場最多幾分鐘"><button data-v="2" role="radio">2 分</button><button data-v="3" role="radio">3 分</button><button data-v="5" role="radio">5 分</button><button data-v="7" role="radio">7 分</button></div></div>
-    <button class="go" id="go">載入中…</button>
-    <div class="two"><button class="text" id="watch">先看 AI 自己打</button><a class="text" href="https://github.com/ian687252lin-collab/air-hockey-selfplay" target="_blank" rel="noopener">AI 怎麼做的</a></div>
+  <aside id="menu" aria-label="開始" data-page="home">
+    <section class="page" id="p-home">
+      <div><h1>桌上曲棍球 <b>AI</b></h1><p class="lead">它沒看過人打球，全靠和自己對打學會。</p></div>
+      <div class="modes" id="modes" role="radiogroup" aria-label="玩法">
+        <button data-v="0" role="radio"><svg viewBox="0 0 40 56" aria-hidden="true"><rect x="4" y="2" width="32" height="52" rx="6"/><path d="M4 28h32"/><circle class="b" cx="20" cy="43" r="5"/><circle class="r" cx="20" cy="13" r="5"/></svg><span>1 對 1</span></button>
+        <button data-v="1" role="radio"><svg viewBox="0 0 40 56" aria-hidden="true"><rect x="4" y="2" width="32" height="52" rx="6"/><path d="M4 28h32"/><circle class="b" cx="13" cy="43" r="4.5"/><circle class="b" cx="27" cy="43" r="4.5"/><circle class="r" cx="13" cy="13" r="4.5"/><circle class="r" cx="27" cy="13" r="4.5"/></svg><span>2 對 2</span></button>
+        <button data-v="2" role="radio"><svg viewBox="0 0 56 56" aria-hidden="true"><rect x="2" y="2" width="52" height="52" rx="10"/><path d="M5 5l46 46M51 5L5 51"/><circle class="b" cx="28" cy="45" r="4.5"/><circle class="r" cx="45" cy="28" r="4.5"/><circle class="o" cx="28" cy="11" r="4.5"/><circle class="v" cx="11" cy="28" r="4.5"/></svg><span>4 人混戰</span></button>
+      </div>
+      <p class="note" id="rule"></p>
+      <div class="field"><span class="label">AI 有多強</span><div class="seg" id="levels" role="radiogroup" aria-label="AI 有多強"></div><p class="note" id="lnote"></p></div>
+      <div class="field"><span class="label">一場最多</span><div class="seg" id="mins" role="radiogroup" aria-label="一場最多幾分鐘"></div></div>
+      <button class="go" id="go">載入中…</button>
+      <div class="more">
+        <button id="watch">看 AI 自己打</button>
+        <button data-page="custom">自訂比賽</button>
+        <button data-page="lab">重現實驗</button>
+        <button data-page="exam">測驗自己</button>
+      </div>
+      <a class="text" href="https://github.com/ian687252lin-collab/air-hockey-selfplay" target="_blank" rel="noopener">這個 AI 怎麼做的</a>
+    </section>
+
+    <section class="page" id="p-custom" hidden>
+      <header><button class="back" data-page="home">回首頁</button><h2>自訂比賽</h2></header>
+      <p class="note">每個位置都可以換 AI、換身體。只有自由玩用得到；報告裡的成績都是照正式規則考的。</p>
+      <div class="seg" id="c-modes" role="radiogroup" aria-label="玩法"></div>
+      <div id="c-seats"></div>
+      <div class="knobs" id="c-match"></div>
+      <button class="go" id="c-go">開始比賽</button>
+    </section>
+
+    <section class="page" id="p-lab" hidden>
+      <header><button class="back" data-page="home">回首頁</button><h2>重現實驗</h2></header>
+      <p class="note">報告裡的關鍵數字，現場打給你看。打越多場，結果會越接近量到的數字；只打幾場時差很多是正常的。</p>
+      <div id="l-list"></div>
+    </section>
+
+    <section class="page" id="p-exam" hidden>
+      <header><button class="back" data-page="home">回首頁</button><h2>測驗自己</h2></header>
+      <p class="note">大約 10 分鐘，一共三關：<br>1. 反應：球突然射出來，量你多久才動。<br>2. 瞄準：兩個圈輪流點，量你的手有多準。<br>3. 對戰：和五個 AI 各打一場，估你大概多強。</p>
+      <p class="note">結果只留在這台裝置，不會傳出去。用電腦和滑鼠測最準。</p>
+      <button class="go" id="e-go">開始測驗</button>
+      <div id="e-old" hidden><h3>上次的結果</h3><div id="e-rows"></div><button class="small" id="e-copy">複製結果</button></div>
+    </section>
   </aside>
 
   <section id="stage" aria-label="球桌">
@@ -32,15 +62,17 @@
       <div id="score" role="status"></div>
       <div id="clock"></div>
     </header>
-    <div id="odds" title="AI 估的贏面"><i></i><span></span></div>
-    <div id="field"><canvas id="c"></canvas><div id="call" aria-live="polite"></div></div>
+    <div id="odds"><i></i><span></span></div>
+    <div id="strip" hidden><p id="l-text" role="status"></p><div class="seg" id="l-speed" role="radiogroup" aria-label="播放速度"></div></div>
+    <div id="field"><canvas id="c"></canvas><div id="call" aria-live="polite"></div><div id="tape" hidden><b>重播</b><span><i></i></span><small>按一下跳過</small></div></div>
     <div class="cover" id="cover">
       <div class="card">
         <h2 id="title"></h2>
         <p id="sub"></p>
-        <dl id="facts"></dl>
+        <figure id="curve" hidden></figure>
+        <table id="facts"></table>
         <button class="go" id="again"></button>
-        <button class="text" id="home">換玩法或難度</button>
+        <div class="two"><button class="text" id="rerun" hidden>重播最後一球</button><button class="text" id="home">回選單</button></div>
         <div id="slot"></div>
       </div>
     </div>
@@ -50,17 +82,27 @@
   <aside id="side" aria-label="看 AI 在想什麼">
     <div id="tools">
       <h2>看 AI 在想什麼</h2>
-      <label class="switch"><input type="checkbox" id="ghost"><i></i><span>AI 眼中的你<small>AI 看到的是慢半拍的畫面，影子就是它看到的你</small></span></label>
-      <label class="switch"><input type="checkbox" id="path"><i></i><span>AI 算的球路<small>沒人碰的話，球接下來 1 秒會去哪裡</small></span></label>
+      <div class="seg" id="who" role="radiogroup" aria-label="看誰的想法"></div>
+      <p class="note" id="body"></p>
+      <label class="switch"><input type="checkbox" id="ghost"><i></i><span>它眼中的你<small>它看到的是慢半拍的畫面，影子就是它看到的樣子</small></span></label>
+      <label class="switch"><input type="checkbox" id="path"><i></i><span>它算的球路<small>沒人碰的話，球接下來 1 秒會去哪裡</small></span></label>
+      <label class="switch"><input type="checkbox" id="wish"><i></i><span>它想往哪動<small>花瓣越長越想往那邊動，箭頭是它選的</small></span></label>
+      <p class="now">現在最想<b id="mind"></b></p>
+      <div class="slide" id="slide"><label for="react">AI 的反應時間</label><output id="rv"></output><input type="range" id="react" min="0" max="36" step="1"><small id="rnote"></small></div>
+      <h2>設定</h2>
       <label class="switch"><input type="checkbox" id="sound" checked><i></i><span>聲音</span></label>
-      <div class="slide"><label for="react">AI 的反應時間</label><output id="rv"></output><input type="range" id="react" min="0" max="36" step="1"><small id="rnote"></small></div>
-      <p class="keys">空白鍵暫停，R 重新開始，G 影子，P 球路</p>
+      <div class="field"><span class="label">進球的慢動作重播</span><div class="seg" id="replay" role="radiogroup" aria-label="進球的慢動作重播"></div></div>
+      <p class="keys">空白鍵暫停，R 重新開始，G 影子，P 球路，D 想往哪動</p>
     </div>
   </aside>
 </main>
 <script>function fail() { const b = document.getElementById('go'); b.textContent = '載入失敗，按這裡重試'; b.onclick = () => location.reload() }</script>
 <script src="ai.js" onerror="fail()"></script>
 <script src="engine.js" onerror="fail()"></script>
+<script src="draw.js" onerror="fail()"></script>
 <script src="ui.js" onerror="fail()"></script>
+<script src="lab.js" onerror="fail()"></script>
+<script src="exam.js" onerror="fail()"></script>
+<script>show(); demo(); requestAnimationFrame(loop)</script>
 </body>
 </html>

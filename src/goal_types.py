@@ -6,7 +6,7 @@ import argparse
 
 import torch
 
-from src.game import TIME_LIMIT_S, NP, VMAX, Game, rotations
+from src.game import FPD, FPS, TIME_LIMIT_S, NP, VMAX, Game, rotations
 from src.match import DEV, NetAgent
 from src.net import rot_to_world
 from src.train import NK
@@ -26,7 +26,7 @@ def run(a, worlds, seed=78):
     side = torch.zeros(worlds, 3, device=DEV)                        # 最後一次被碰時球在哪半邊
     prev = torch.zeros(worlds, dtype=torch.long, device=DEV)
     speed, banks, secs, defl = [], [], [], []
-    for _ in range(int(TIME_LIMIT_S + 1) * 15):
+    for _ in range(int(TIME_LIMIT_S + 1) * FPS // FPD):
         look(g, v)
         cmd[ia] = a(v[ia])
         g.cmd.copy_(rot_to_world(cmd, rot))

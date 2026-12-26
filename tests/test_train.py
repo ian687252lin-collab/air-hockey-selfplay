@@ -223,3 +223,66 @@ def test_second_trainer_takes_over_after_the_first_one_saves(tmp_path, monkeypat
     with pytest.raises(SystemExit):
         train.only_one(tmp_path / "a")
     second.close()
+
+
+def test_next_goal_ends_the_story(monkeypatch):
+    """--next：1 對 1、2 對 2 進球 +1、失球 -1，而且後面的球不算進來；時間到就當作原本估的分數；混戰照舊"""
+    from src import train
+    monkeypatch.setattr(sys, "argv", ["train", "--worlds", "240", "--steps", "24", "--mb", "512", "--modes", "2,1,1", "--goal", "0.25", "--goal_ffa", "0.25",
+                                      "--next", "1", "--fpd", "2", "--p_old", "0"])
+    t = train.Trainer(train.config(), "cpu")
+    late = t.g.mode == train.M22
+    t.g.t[late] = int(train.TIME_LIMIT_S * train.FPS) - 10                                # 2 對 2 的桌子再 10 格就打滿 7 分鐘
+    before = t.g.t[~late].clone()
+    t.rollout()
+    assert (t.g.t[~late] - before).max() == 2 * 24                                        # 每次決定走 2 格
+    r, end, v, two = t.b["r"], t.b["end"], t.b["v"][:-1], (t.smode != train.MFFA).expand(24, -1)
+    goal = two & (r.abs() == 1)
+    assert goal.sum() > 10 and end[goal].all() and ((r == 0) | goal | end)[two].all()
+    over = two & end & ~goal
+    assert over.sum() >= 4 * late.sum() - goal.sum() and torch.equal(r[over], v[over])
+    assert (t.b["r"][~two].abs() < 0.8).all() and (t.gam[t.smode != train.MFFA] == 1).all() and (t.gam[t.smode == train.MFFA] < 1).all()
+    b0 = {k: v.clone() for k, v in t.b.items()}
+    adv, last = torch.zeros_like(r), 0                                                    # 自己算一次「比預期好多少」：進球以後的事不能傳回來
+    for i in reversed(range(24)):
+        live = ~end[i]
+        last = r[i] + t.gam * t.b["v"][i + 1] * live - t.b["v"][i] + t.gam * 0.95 * live * last
+        adv[i] = last
+    g = goal.nonzero()[0]
+    assert abs(adv[g[0], g[1]] - (r[g[0], g[1]] - v[g[0], g[1]])) < 1e-6
+    t.learn(0.5)
+    assert all(torch.equal(b0[k], t.b[k]) for k in b0)
+
+
+def test_warm_up_only_trains_the_critic_and_body_options_are_kept(monkeypatch, tmp_path):
+    """--warm：一開始只練評分；--fpd、--view、--comm 存進設定、考試照用；從舊的 AI 接著練時，隊友溝通那兩格一開始不影響打法"""
+    from src import train
+    import src.match as M
+    monkeypatch.setattr(train, "ROOT", tmp_path)
+    common = ["train", "--worlds", "32", "--steps", "4", "--mb", "64", "--modes", "1,2,1", "--minutes", "1", "--marks", "1", "--goal", "0.25", "--goal_ffa", "0.25"]
+    monkeypatch.setattr(sys, "argv", [*common, "--million", "0.001", "--name", "a"])
+    train.Trainer(train.config(), "cpu").run()
+    f = str(tmp_path / "runs" / "a" / "final.pt")
+    old = torch.load(f, weights_only=False)["raw"]
+    monkeypatch.setattr(sys, "argv", [*common, "--million", "0.001", "--name", "b", "--init", f, "--fpd", "2", "--view", "1", "--comm", "1", "--dly", "17", "--nk", "0",
+                                      "--vm_min", "1", "--warm", "1", "--next", "1"])
+    t = train.Trainer(train.config(), "cpu")
+    assert (t.g.vw == 3).all() and (t.g.dly == 17).all() and (t.g.nk == 0).all() and (t.g.vm == train.VMAX).all() and t.own == (17, 0.0)
+    x = torch.randn(64, DIM)
+    y = x.clone()
+    y[:, [SELF + i * ENT + j for i in range(3) for j in (12, 13)]] = 0
+    ref = Policy()
+    ref.load_state_dict(old)
+    assert torch.allclose(t.pi(x), ref(y), atol=1e-6)
+    start, critic = {k: v.clone() for k, v in t.pi.state_dict().items()}, {k: v.clone() for k, v in t.vf.state_dict().items()}
+    t.run()
+    assert all(torch.equal(v, start[k]) for k, v in t.pi.state_dict().items())             # 整段都還在暖身：策略不變
+    assert any(not torch.equal(v, critic[k]) for k, v in t.vf.state_dict().items())
+    a, b = M.NetAgent(str(tmp_path / "runs" / "b" / "final.pt@0"), device="cpu"), M.NetAgent(f + "@0", device="cpu")
+    assert (a.every, a.vw, b.every, b.vw) == (2, 3, 4, 0)
+    seen = []
+    look = train.look
+    monkeypatch.setattr(M, "look", lambda g, v, *z: (seen.append((g.vw.clone(), g.mode.clone())), look(g, v, *z))[1])
+    M.play(a, b, mode=1, worlds=4, dly=17, nk=0.0, max_s=0.2, device="cpu")
+    vw = seen[0][0]
+    assert sorted(vw.flatten().tolist()) == [0] * 8 + [3] * 8 and (vw[:, 0] == vw[:, 1]).all() and (vw[:, 2] == vw[:, 3]).all()

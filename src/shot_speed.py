@@ -7,7 +7,7 @@ import argparse
 
 import torch
 
-from src.game import NP, RM, VMAX, VSOFT, Game, rotations
+from src.game import FPD, FPS, NP, RM, VMAX, VSOFT, Game, rotations
 from src.match import DEV, NetAgent
 from src.net import rot_to_world
 from src.train import NK
@@ -24,7 +24,7 @@ def run(a, worlds, seconds=45, seed=81):
     ia = g.used.nonzero(as_tuple=True)
     cross, hand, ball, line, sec = [], [], [], 0, 0.0
     y0 = None
-    for _ in range(seconds * 15):
+    for _ in range(seconds * FPS // FPD):
         look(g, v)
         cmd[ia] = a(v[ia])
         g.cmd.copy_(rot_to_world(cmd, rot))
@@ -37,7 +37,7 @@ def run(a, worlds, seconds=45, seed=81):
         hand.append(g.mv[live, :2].norm(dim=-1).flatten())
         ball.append(sp[live])
         line += ((g.mp[live, :2, 1].abs() - RM) < 0.02).float().mean(1).sum().item()
-        sec += live.sum().item() / 15
+        sec += live.sum().item() / (FPS // FPD)
         y0, last = y.clone(), live.clone()
     c, h, b = (torch.cat(z) for z in (cross, hand, ball))
 
@@ -47,7 +47,7 @@ def run(a, worlds, seconds=45, seed=81):
     print(f"越過中線時的球速（中間值／前一成／最快 1%）：{q(c, .5, .9, .99)} 公尺每秒，每分鐘 {60 * len(c) / sec:.0f} 次")
     print(f"所有時間的球速（中間值／前一成）：{q(b, .5, .9)}；超過 {VSOFT} 的時間佔 {100 * (b > VSOFT).float().mean():.1f}%")
     print(f"擊球器速度（中間值／前一成／最快 1%）：{q(h, .5, .9, .99)}（上限 {VMAX}）")
-    print(f"擊球器貼著中線（2 公分內）的時間佔 {100 * line / (sec * 15):.1f}%")
+    print(f"擊球器貼著中線（2 公分內）的時間佔 {100 * line / (sec * FPS // FPD):.1f}%")
 
 
 if __name__ == "__main__":

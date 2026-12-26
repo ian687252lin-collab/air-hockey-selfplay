@@ -116,14 +116,16 @@ def test_no_peeking():
     assert not torch.equal(a, look(g, torch.zeros(900, 4, DIM, device=DEV)))
 
 
-@pytest.mark.parametrize("dly", [1, 6, 16, 36])
-def test_no_peeking_any_field_any_seat(dly):
-    """每個座位：反應時間以內的歷史、全部的現況、別人的身體和命令都打亂，它看到的畫面要完全一樣"""
+@pytest.mark.parametrize("dly, vw", [(1, 0), (6, 0), (16, 0), (36, 0), (17, 1), (17, 3), (6, 2)])
+def test_no_peeking_any_field_any_seat(dly, vw):
+    """每個座位：反應時間以內的歷史、全部的現況、別人的身體和命令都打亂，它看到的畫面要完全一樣。
+    隊友即時溝通（vw 有 2）時，只有「2 對 2 的隊友自己在哪、正要往哪動」可以知道，球和對手照樣不行"""
     modes, W = [i % 3 for i in range(150)], 150
     g = Game(modes, "cpu", seed=7 + dly)
-    g.nk.fill_(0.28), g.reset(0.5), g.dly.fill_(dly)
+    g.nk.fill_(0.28), g.reset(0.5), g.dly.fill_(dly), g.vw.fill_(vw)
     random_play(g, 14)
     a = look(g, torch.zeros(W, 4, DIM)).clone()
+    pair = g.mode == 1
     for k in range(4):
         h = Game(modes, "cpu", seed=1)
         for n in g.x:
@@ -132,10 +134,12 @@ def test_no_peeking_any_field_any_seat(dly):
         cmd = h.cmd[:, k].clone()
         for back in range(dly):
             f = (h.fi - back) % HIST
-            old = h.hcmd[f][:, k].clone()                                # 自己下過的命令自己記得
+            old, pal = h.hcmd[f][:, k].clone(), h.hmp[f][:, k ^ 1].clone()      # 自己下過的命令自己記得
             for n in ("hbp", "hbv", "hmp", "hmv", "hcmd"):
                 h.x[n][f] = torch.randn_like(h.x[n][f])
             h.hcmd[f][:, k] = old
+            if vw & 2:
+                h.hmp[f][pair, k ^ 1] = pal[pair]
             for n in ("hbon", "hon", "hlost", "hhold"):
                 h.x[n][f] = torch.randint(0, 3, h.x[n][f].shape, dtype=torch.int32)
         for n in ("bp", "bv", "mp", "mv", "mn", "cmd", "rew"):
@@ -143,7 +147,9 @@ def test_no_peeking_any_field_any_seat(dly):
         for n in ("bon", "on", "lost", "hold", "side", "touch", "done", "end", "goals", "fouls", "late"):
             h.x[n].copy_(torch.randint(0, 3, h.x[n].shape, dtype=torch.int32))
         o = [j for j in range(4) if j != k]
-        h.cmd[:, k], h.dly[:, o], h.nk[:, o], h.vm[:, o] = cmd, 3, 0.9, 1.0
+        h.cmd[:, k], h.dly[:, o], h.nk[:, o], h.vm[:, o], h.vw[:, o] = cmd, 3, 0.9, 1.0, 0
+        if vw & 2:
+            h.cmd[pair, k ^ 1] = g.cmd[pair, k ^ 1]
         assert torch.equal(a[:, k], look(h, torch.zeros(W, 4, DIM))[:, k])
 
 
@@ -208,6 +214,66 @@ def test_replay_to_now_is_exact_when_nobody_surprises():
     b = SELF + 3 * ENT
     err = (see[:, [0, 1, b + 1, b + 2]] - true[:, [0, 1, b + 1, b + 2]]).abs().amax(1)[ok]
     assert ok.sum() > 500 and (err < 2e-3).float().mean() > 0.98
+
+
+def doubles(W=400, vw=0, dly=17):
+    """2 對 2、手不歪、對手不動"""
+    g = Game([1] * W, "cpu", seed=5)
+    g.p_drop = 0.0
+    g.nk.fill_(0.0), g.dly.fill_(dly), g.vw.fill_(vw), g.reset(0.0)
+    return g
+
+
+def seen(g, k=0):
+    """座位 k 看到的：自己的位置、隊友的位置速度命令；和真正的現況"""
+    see, true = (look(g, torch.zeros(g.W, 4, DIM), p)[:, k] for p in (False, True))
+    e = SELF + 0 * ENT                                                   # 第一格就是隊友
+    assert (see[:, e + 1] == 1).all() and (true[:, e + 1] == 1).all(), "這一格要是隊友"
+    return see, true, e
+
+
+def test_teammates_pushing_each_other_is_replayed():
+    """選項 1：反應時間以內才撞上站著不動的隊友，推算到現在的位置要和真的一樣；沒開就會穿過去"""
+    out = {}
+    for vw in (0, 1):
+        g = doubles(vw=vw)
+        far = torch.randn(g.W, 2, generator=torch.Generator().manual_seed(1)) * 2
+        for n in range(20):
+            g.cmd.zero_()
+            g.cmd[:, 0] = far if n < 14 else (g.mp[:, 1] - g.mp[:, 0]) * 30          # 先走開，再朝隊友衝
+            g.advance(2)
+        see, true, e = seen(g)
+        near = (g.mp[:, 0] - g.mp[:, 1]).norm(dim=1) < 2 * RM + 1e-4
+        ok = near & (g.goals.sum(1) == 0)
+        assert ok.sum() > 100
+        out[vw] = torch.maximum((see - true)[ok][:, [0, 1]].abs().amax(1), (see - true)[ok][:, [e + 4, e + 5]].abs().amax(1))
+    assert (out[1] < 2e-3).float().mean() > 0.9 and out[0].median() > 5e-3 and out[1].median() < 1e-4
+
+
+def test_teammates_who_talk_know_where_each_other_is_now():
+    """選項 3：隊友一直亂動，還是知道它現在真正在哪、多快、正要往哪動；自己被它推到哪也推算得對。沒開的話會差很多"""
+    out = {}
+    for vw in (1, 3):
+        g = doubles(vw=vw)
+        gen = torch.Generator().manual_seed(2)
+        for _ in range(30):
+            g.cmd.copy_(torch.randn(g.W, 4, 2, generator=gen) * 3)
+            g.advance(2)
+        for k in range(4):
+            see, true, e = seen(g, k)
+            on = g.done == 0
+            d = (see - true)[on].abs()
+            out[vw, k] = d[:, [e + 4, e + 5]].amax(1), d[:, [0, 1]].amax(1)
+            if vw & 2:
+                assert d[:, [e + 6, e + 7]].median() < 0.02 and d[:, [e + 4, e + 5]].max() < 1e-4
+                side = 1.0 if k < 2 else -1.0
+                assert torch.allclose(see[on][:, [e + 12, e + 13]], side * g.cmd[on][:, k ^ 1] / VMAX, atol=1e-5)
+                for j in range(1, 3):                                    # 對手的命令不能知道
+                    assert (see[:, [SELF + j * ENT + 12, SELF + j * ENT + 13]] == 0).all()
+            else:
+                assert (see[:, [e + 12, e + 13]] == 0).all()
+    for k in range(4):
+        assert out[1, k][0].median() > 0.05 and (out[3, k][1] < 2e-3).float().mean() > 0.9
 
 
 def test_rotations_match_goals():

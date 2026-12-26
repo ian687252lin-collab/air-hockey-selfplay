@@ -39,10 +39,11 @@ def setup():
     full_speed()
     home = Path(_build.warp_home)
     if not _ascii(home):
+        top = ROOT if home.is_relative_to(ROOT) else home.parents[3]       # 裝著 .venv 的資料夾（在另一個副本裡改程式時，共用原本專案的 .venv）
         if not LINK.exists():
             import _winapi
-            _winapi.CreateJunction(str(ROOT), str(LINK))
-        via = LINK / home.relative_to(ROOT)
+            _winapi.CreateJunction(str(top), str(LINK))
+        via = LINK / home.relative_to(top)
         if not (via / "native" / "builtin.h").exists():
             raise RuntimeError(f"{LINK} 已經存在，但不是這個專案。請把這個專案移到沒有中文的路徑，不要刪掉自己的資料夾")
         _build.warp_home = _context.warp_home = str(via)

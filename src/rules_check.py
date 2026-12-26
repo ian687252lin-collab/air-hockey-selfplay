@@ -8,7 +8,7 @@ import argparse
 
 import torch
 
-from src.game import LIVES, MODE_NAMES, NB, NP, TIME_LIMIT_S, VMAX, WIN_GOALS, Game, rotations
+from src.game import FPD, FPS, LIVES, MODE_NAMES, NB, NP, TIME_LIMIT_S, VMAX, WIN_GOALS, Game, rotations
 from src.match import DEV, NetAgent
 from src.net import rot_to_world
 from src.train import NK
@@ -27,7 +27,7 @@ def run(a, mode, worlds, seed=77):
     held = torch.zeros(worlds, NB, device=DEV)                # 已經待了幾秒
     segs = []
     ia = g.used.nonzero(as_tuple=True)
-    for _ in range(int(TIME_LIMIT_S + 1) * 15):
+    for _ in range(int(TIME_LIMIT_S + 1) * FPS // FPD):
         look(g, v)
         cmd[ia] = a(v[ia])
         g.cmd.copy_(rot_to_world(cmd, rot))
