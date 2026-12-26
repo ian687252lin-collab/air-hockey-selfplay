@@ -20,6 +20,7 @@ LEVELS = [("easy", "新手", "練 2 分鐘", "models/web/easy.pt"),
           ("mid", "普通", "練 10 分鐘", "models/web/mid.pt"),
           ("hard", "高手", "練 40 分鐘", "models/web/hard.pt"),
           ("best", "大師", "練近 7 小時", "models/web/best.pt")]
+CALM = {"best"}                                                 # 這個難度照正式考試固定選最想做的動作，開球也不拖時間（play/engine.js 的 hurry）
 RULES = ("NP NB FPS SUB FPD HIST RB RM GOAL GOAL4 GOAL22 VMAX AMAX E_MALLET E_WALL FRICTION VCAP VSOFT WIN_GOALS LIVES HOLD_S HOLD_COST "
          "DEAD_HOLD_S CREASE FFA_BALLS TIME_LIMIT_S LIMIT_LOSE H RHO RHO_N FAR").split()
 VIEW = "SELF ENT BALL NPATH BASE ENT2 BALL2 DIM PAST FUT_SUB".split()
@@ -51,7 +52,7 @@ def rules():
 def main():
     out, js = ROOT / "play", lambda x: json.dumps(x, ensure_ascii=False)
     best = load(LEVELS[-1][3])
-    files = {"ai.js": f"const RULES={js(rules())};\nconst LEVELS={js([dict(id=i, name=n, sub=s) for i, n, s, _ in LEVELS])};\n"
+    files = {"ai.js": f"const RULES={js(rules())};\nconst LEVELS={js([dict(id=i, name=n, sub=s, calm=i in CALM) for i, n, s, _ in LEVELS])};\n"
                       f"const VALUE={js(dict(chance=best.get('chance', {}), vf=pack(best['vf'])))};\nconst AIS={{}};\n"}
     for i, _, _, path in LEVELS:
         files[f"ai_{i}.js"] = f"AIS.{i}={js(pack(load(path)['pi'], 'net.'))};\n"

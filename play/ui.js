@@ -17,7 +17,7 @@ const brains = {}, rot = k => Hockey.seatRot(g.mode, k), color = k => g.mode == 
 function brainOf(id) {                                         // 每個難度的 AI 選到才載入
   return brains[id] ||= new Promise((ok, no) => {
     const s = document.createElement('script'); s.src = `ai_${id}.js`;
-    s.onload = () => ok(new Hockey.Net(AIS[id])); s.onerror = () => { delete brains[id]; no() }; document.head.append(s);
+    s.onload = () => ok(Object.assign(new Hockey.Net(AIS[id]), { calm: LEVELS.find(l => l.id == id).calm })); s.onerror = () => { delete brains[id]; no() }; document.head.append(s);
   });
 }
 function table(withHuman) {
@@ -39,7 +39,7 @@ async function demo(again) { const id = set.level; if (!again) { order++; say(''
 
 function think() {
   const x = [0, 1, 2, 3].map(k => g.on[k] && !(human && k == 0) ? g.look(k) : null);
-  x.forEach((v, k) => { if (v) g.cmd[k] = Hockey.toWorld(Hockey.act(brain, v), rot(k)) });
+  x.forEach((v, k) => { if (v) g.cmd[k] = Hockey.toWorld(brain.calm ? Hockey.act(brain, Hockey.hurry(g.mode, v), 0) : Hockey.act(brain, v), rot(k)) });
   const o = human ? 1 : 0; paths = [];
   const v = x[o] || x.find(Boolean), r = x[o] ? rot(o) : rot(x.findIndex(Boolean));
   if (v) for (let b = 0; b < NB; b++) { const q = v.subarray(SELF + 3 * ENT + b * BALL), at = i => Hockey.toWorld([q[i], q[i + 1]], r); if (q[0]) paths.push([at(1), ...Array.from({ length: NPATH }, (_, i) => at(7 + 2 * i))]) }

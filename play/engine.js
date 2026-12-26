@@ -262,6 +262,13 @@ const Hockey = (() => {
   }
   const TABLE = [[0, 0]]; for (const s of R.SPEEDS) for (let i = 0; i < R.DIRS; i++) { const a = 2 * Math.PI * i / R.DIRS; TABLE.push([Math.cos(a) * s * VMAX, Math.sin(a) * s * VMAX]) }
   let vf = null;
+  // 大師開球不拖時間：1 對 1 遮住比分（落後時會把球放著 5～7 秒）；2 對 2 球停在自己這邊時，讓它以為 7 秒已經用掉 5 秒（不然每次都站 5 秒才打）
+  const hurry = (mode, x) => {
+    const b = SELF + 3 * ENT;
+    if (mode == 0) { x[12] = x[13] = 0; for (let i = 0; i < 3; i++) x[SELF + i * ENT + 8] = 0 }
+    if (mode == 1 && x[b + 2] < 0 && Math.hypot(x[b + 3], x[b + 4]) < .3) x[b + 24] = Math.max(x[b + 24], 5 / R.HOLD_S);
+    return x;
+  };
   // pi：哪個 AI；x：看到的畫面 -> 自己視角的速度命令。temp = 出手的隨機程度，0 = 每次都選最想做的
   function act(pi, x, temp = 1) { let best = 0, top = -Infinity; const o = pi.out(x); for (let i = 0; i < o.length; i++) { const v = temp > 0 ? o[i] / temp - Math.log(-Math.log(1 - rand())) : o[i]; if (v > top) { top = v; best = i } } return TABLE[best] }
   function value(x) { vf = vf || new Net(VALUE.vf); const o = vf.out(x), top = Math.max(...o); let a = 0, n = 0; o.forEach((v, i) => { const p = Math.exp(v - top); n += p; a += p * (-R.VLIM + (i + .5) * 2 * R.VLIM / R.BINS) }); return a / n }
@@ -282,5 +289,5 @@ const Hockey = (() => {
     const cal = VALUE.chance[g.mode]; if (g.mode != 2) { const v = value(g.look(0, true)); return cal ? winChance(g.lost[2], g.lost[0], 1 / (1 + Math.exp(-cal.k * v)), cal.rate * (R.TIME_LIMIT_S - g.t / FPS)) : (v + 1) / 2 }
     const s = [0, 1, 2, 3].map(k => g.on[k] ? cal.k * value(g.look(k, true)) + cal.life * (R.LIVES - g.lost[k]) : -Infinity), top = Math.max(...s), e = s.map(v => Math.exp(v - top)); return e[0] / sum(e);
   }
-  return { Game, Net, act, value, chance, winChance, toWorld, toEgo, seatRot, seatUsed, goalHalf, halfX, cornerR, setRandom: f => { rand = f } };
+  return { Game, Net, act, hurry, value, chance, winChance, toWorld, toEgo, seatRot, seatUsed, goalHalf, halfX, cornerR, setRandom: f => { rand = f } };
 })();

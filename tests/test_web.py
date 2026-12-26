@@ -183,3 +183,32 @@ def test_awkward_players(browser):
     q.wait_for_function("() => state == 'pause'")
     assert not bad, bad
     c.close()
+
+
+WAITS = """([mode, score, quick]) => { const pi = new Hockey.Net(AIS.best), out = [];
+  for (let i = 0; i < 24; i++) {
+    const g = new Hockey.Game(mode); g.lost = score.slice(); g.t = 7200; g.serve(0, 2); g.hist.fill(g.snap());
+    while (Math.hypot(...g.bv[0]) < .3 && g.hold[0] < 415) {
+      const c = [0, 1, 2, 3].map(k => { if (mode == 0 && k > 1) return [0, 0];
+        const v = g.look(k); return Hockey.toWorld(Hockey.act(pi, quick ? Hockey.hurry(mode, v) : v, 0), mode == 0 ? 2 * k : k < 2 ? 0 : 2) });
+      g.cmd = c; g.advance(4);
+    }
+    out.push(g.hold[0] / 60);
+  }
+  return out.reduce((a, b) => a + b) / out.length }"""
+
+
+def test_master_does_not_stall(browser):
+    """大師輪到開球：1 對 1 落後 3 分、2 對 2 平手，原本都把球放著很久，現在很快打出去（12/27 使用者說它怪怪的）"""
+    q = browser.new_page()
+    for f in ("ai.js", "ai_best.js", "engine.js"):
+        q.add_script_tag(path=str(ROOT / "play" / f))
+    assert q.evaluate("LEVELS.filter(l => l.calm).map(l => l.id)") == ["best"]
+    hurry = "([m, n]) => { const x = new Float32Array(n).fill(.1); x[SELF + 3 * ENT + 2] = -.5; return Array.from(Hockey.hurry(m, x)).flatMap((v, j) => Math.abs(v - .1) < 1e-6 ? [] : [j]) }".replace("SELF", str(view.SELF)).replace("ENT", str(view.ENT))
+    ball = view.SELF + 3 * view.ENT
+    changed = [set(q.evaluate(hurry, [m, DIM])) - {ball + 2} for m in range(3)]
+    assert changed == [{12, 13} | {view.SELF + k * view.ENT + 8 for k in range(3)}, {ball + 24}, set()]
+    for mode, score in ((0, [0, 0, 3, 0]), (1, [0, 0, 0, 0])):
+        old, new = (q.evaluate(WAITS, [mode, score, z]) for z in (False, True))
+        print(f"玩法 {mode}：拖 {old:.1f} 秒 → {new:.1f} 秒")
+        assert new < 2.5 < old - 1, f"玩法 {mode}：原本 {old:.1f} 秒，現在 {new:.1f} 秒"
