@@ -268,6 +268,7 @@ def test_exam_lab_and_custom_work_from_start_to_end(browser):
 
         q.click("#p-exam .back")
         q.click(".more [data-page=lab]")
+        assert q.evaluate("Math.max(...[...document.querySelectorAll('.test .vs')].map(p => p.offsetHeight))") < 70      # 「大師 對 普通」要排成一行（最多兩行），不能一個字一行
         q.click("#l-list .test:nth-child(2) .foot .small")
         q.wait_for_function("state == 'play'")
         assert q.evaluate("[g.dly.slice(0, 2), g.nk.slice(0, 2).map(v => +v.toFixed(2)), seats.map(s => s.ai)]") == [[16, 6], [.28, .28], ["best", "mid"]]
@@ -284,6 +285,8 @@ def test_exam_lab_and_custom_work_from_start_to_end(browser):
         q.click("#c-seats .seat:nth-child(4) .seg button[data-v=sharp]")
         q.evaluate("() => { const i = document.querySelectorAll('#c-seats .seat:nth-child(4) input')[0]; i.value = 30; i.oninput() }")
         assert "沒練過" in q.evaluate("$('#c-seats .seat:nth-child(4) .alarm').textContent")
+        odd, normal = q.evaluate("() => { const say = v => { set.react = v; show(); return $('#rnote').textContent }, old = set.level; set.level = 'sharp'; const out = [say(6), say(null)]; set.level = old; show(); return out }")
+        assert "沒練過" in odd and "考試用的設定" in normal, (odd, normal)                                    # 神準只練過固定的身體，比賽中拉滑桿也要提醒
         q.click("#c-go")
         q.wait_for_function("state == 'play'")
         assert q.evaluate("[seats.map(s => s.ai || 'me'), g.dly[3], g.nk[3], seats[3].every]") == [["me", "mid", "mid", "sharp"], 30, 0, 2]

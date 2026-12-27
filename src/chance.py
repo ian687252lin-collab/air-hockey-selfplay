@@ -85,7 +85,7 @@ def games_ffa(path, worlds, seed):
     vf, vd = Net(BINS, a.info["width"], a.info.get("past", 0)).to(DEV).eval(), ValueDist(DEV)
     vf.load_state_dict(a.info["vf"])
     g = Game([MFFA] * worlds, DEV, seed)
-    g.dly.fill_(react), g.nk.fill_(nk), g.vm.fill_(VMAX)
+    g.dly.fill_(react), g.nk.fill_(nk), g.vm.fill_(VMAX), g.vw.fill_(a.vw)
     g.reset(0.0, pair=1)
     rot, v, rows = rotations(g.mode), torch.zeros(worlds, NP, DIM, device=DEV), []
     w = torch.zeros_like(v)
@@ -114,7 +114,7 @@ def games(path, mode, worlds, seed):
     vf, vd = Net(BINS, a.info["width"], a.info.get("past", 0)).to(DEV).eval(), ValueDist(DEV)
     vf.load_state_dict(a.info["vf"])
     g = Game([mode] * worlds, DEV, seed)
-    g.dly.fill_(react), g.nk.fill_(nk), g.vm.fill_(VMAX)
+    g.dly.fill_(react), g.nk.fill_(nk), g.vm.fill_(VMAX), g.vw.fill_(a.vw)
     g.reset(0.0, pair=1)
     rot, v, w = rotations(g.mode), torch.zeros(worlds, NP, DIM, device=DEV), torch.zeros(worlds, NP, DIM, device=DEV)
     use, cmd, rows = g.used.nonzero(as_tuple=True), torch.zeros(worlds, NP, 2, device=DEV), []

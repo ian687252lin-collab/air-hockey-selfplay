@@ -49,7 +49,7 @@ async function demo(again) {                                   // 選單後面�
 function think() {
   const now = seats.map((s, k) => s.net && g.on[k] && tick % s.every == 0);                // 大家先看，再一起動
   now.forEach((v, k) => { if (v) seats[k].view = g.look(k) });
-  now.forEach((v, k) => { if (v) { const s = seats[k], a = s.about; s.mind = Hockey.decide(s.net, a.hurry ? Hockey.hurry(g.mode, s.view.slice()) : s.view, a.calm ? 0 : 1); g.cmd[k] = Hockey.toWorld(s.mind.cmd, rot(k)) } });
+  now.forEach((v, k) => { if (v) { const s = seats[k], a = s.about; s.mind = Hockey.decide(s.net, a.hurry ? Hockey.hurry(g.mode, s.view.slice()) : s.view, s.calm ?? a.calm ? 0 : 1); g.cmd[k] = Hockey.toWorld(s.mind.cmd, rot(k)) } });
 }
 function judge() {                                             // AI 估：下一球誰會進、整場誰會贏。把真人當成反應和手都普通的人；目前比數越懸殊，越相信會照這樣下去
   const d = g.dly[0], n = g.nk[0], a = g.lost[2], b = g.lost[0]; if (human) { g.dly[0] = 16; g.nk[0] = RULES.NK }
@@ -148,7 +148,7 @@ const SEG = ['M3 0h14l-3 4H6z', 'M20 2v15l-2 2-2-2V6z', 'M20 23v15l-4-4V23l2-2z'
 const digit = n => SEG.map((d, i) => `<path d="${d}"${ON[n].includes(i) ? ' class="on"' : ''}/>`).join(''), led = (n, c) => `<span class="leds" style="color:${c}" role="img" aria-label="${n}">${[...String(n)].map(d => `<svg class="led" viewBox="0 0 20 40">${digit(+d)}</svg>`).join('')}</span>`;
 function board() {
   $('#score').innerHTML = g.mode == 2 ? [0, 1, 2, 3].map(k => `<span class="life${g.on[k] ? '' : ' out'}"><span>${k ? ['', '右', '上', '左'][k] : human ? '你' : '下'}</span><i style="color:${COLOR[k]}">${Array.from({ length: g.lives }, (_, i) => `<b${i < g.lives - g.lost[k] ? ' class="on"' : ''}></b>`).join('')}</i></span>`).join('')
-    : `<span class="who">${human ? (g.mode ? '你們' : '你') : '藍'}</span>${led(g.lost[2], COLOR[0])}${led(g.lost[0], COLOR[1])}<span class="who">${human ? 'AI' : '紅'}</span>`;
+    : `<span class="who">${human ? (g.mode ? '你們' : '你') : '藍'}</span>${led(g.lost[2], COLOR[0])}<span class="colon"></span>${led(g.lost[0], COLOR[1])}<span class="who">${human ? 'AI' : '紅'}</span>`;
   if (match.kind == 'lab') Lab.tell();
 }
 let callEnd = 0; function say(t, sub = '', ms = 0) { const c = $('#call'); c.textContent = t; if (sub) c.append(el('small', sub)); c.classList.toggle('show', !!t); callEnd = ms ? performance.now() + ms : 0 }
@@ -219,7 +219,7 @@ function whose() {                                             // 看誰的想�
 function show() {
   mark($('#modes'), set.mode); mark($('#levels'), set.level); mark($('#mins'), set.mins); mark($('#replay'), set.replay); $('#lnote').textContent = LEVEL_TEXT[set.level]; $('#go').textContent = ready ? '開始比賽' : '載入中…';
   $('#rule').textContent = (TOUCH ? '手指按住球桌拖動，' : '移動滑鼠，') + '藍色的就跟著走。' + RULE_TEXT[set.mode]; for (const k of ['ghost', 'path', 'wish', 'sound']) $('#' + k).checked = set[k];
-  const v = set.react ?? level(set.level).dly, s = v / FPS; $('#react').value = v; $('#rv').textContent = s.toFixed(2) + ' 秒'; $('#rnote').textContent = s < .1 ? '比任何人都快' : s < .19 ? '比一般人快' : s < .25 ? '和同齡人差不多' : s < .29 ? '考試用的設定，比同齡人的平均慢一點' : '比一般人慢很多';
+  const v = set.react ?? level(set.level).dly, s = v / FPS, [low, high] = level(set.level).knows.dly; $('#react').value = v; $('#rv').textContent = s.toFixed(2) + ' 秒'; $('#rnote').textContent = v < low || v > high ? `「${level(set.level).name}」沒練過這樣的反應，可能會打得怪怪的` : s < .1 ? '比任何人都快' : s < .19 ? '比一般人快' : s < .25 ? '和同齡人差不多' : s < .29 ? '考試用的設定，比同齡人的平均慢一點' : '比一般人慢很多';
 }
 const pick = (key, again) => v => { set[key] = v; keep(key, v); if (key == 'level') set.react = null; show(); if (again && state == 'menu') demo() };
 buttons($('#levels'), LEVELS.map(l => [l.id, l.name, l.sub])); buttons($('#mins'), [2, 3, 5, 7].map(n => [n, n + ' 分'])); buttons($('#replay'), [['last', '最後一球'], ['all', '每一球'], ['off', '不播']]);

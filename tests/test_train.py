@@ -286,3 +286,26 @@ def test_warm_up_only_trains_the_critic_and_body_options_are_kept(monkeypatch, t
     M.play(a, b, mode=1, worlds=4, dly=17, nk=0.0, max_s=0.2, device="cpu")
     vw = seen[0][0]
     assert sorted(vw.flatten().tolist()) == [0] * 8 + [3] * 8 and (vw[:, 0] == vw[:, 1]).all() and (vw[:, 2] == vw[:, 3]).all()
+
+
+def test_without_the_ball_path_the_net_cannot_see_it(monkeypatch, tmp_path):
+    """--no_path：練完以後，球路那 17 格怎麼變都不影響動作；其他格照樣學得到"""
+    from src import train
+    import src.match as M
+    monkeypatch.setattr(train, "ROOT", tmp_path)
+    monkeypatch.setattr(sys, "argv", ["train", "--worlds", "32", "--steps", "4", "--mb", "64", "--modes", "1,2,1", "--minutes", "1", "--marks", "1", "--goal", "0.25", "--goal_ffa", "0.25",
+                                      "--million", "0.002", "--name", "p", "--no_path", "1", "--p_old", "0.5"])
+    t = train.Trainer(train.config(), "cpu")
+    start = t.pi.net.ball[0].weight.clone()
+    t.run()
+    k = torch.load(str(tmp_path / "runs" / "p" / "final.pt"), weights_only=False)
+    for w in (k["raw"]["net.ball.0.weight"], k["pi"]["net.ball.0.weight"], k["vf"]["ball.0.weight"]):
+        assert (w[:, 7:24] == 0).all() and (w[:, :7] != 0).any() and (w[:, 24:] != 0).any()
+    assert not torch.equal(k["raw"]["net.ball.0.weight"][:, :7], start[:, :7])
+    p = M.NetAgent(str(tmp_path / "runs" / "p" / "final.pt@0"), device="cpu").pi
+    x = torch.randn(64, DIM)
+    y = x.clone()
+    for b in range(3):
+        o = SELF + 3 * ENT + b * 25
+        y[:, o + 7:o + 24] = torch.randn(64, 17)
+    assert torch.allclose(p(x), p(y), atol=1e-6)

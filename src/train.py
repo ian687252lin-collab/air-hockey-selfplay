@@ -53,6 +53,7 @@ def config():
     a("--warm", type=float, default=0, help="前幾百萬次決定只練評分網路、策略不動（換打分方式接著練時用，免得一開始照錯的評分亂學）")
     a("--fpd", type=int, default=FPD, help="每幾格想一次：4 = 每秒 15 次，2 = 每秒 30 次（考試會照用）")
     a("--view", type=int, default=0, help="1 = 推算到現在時，也算 2 對 2 隊友互相推擠")
+    a("--no_path", type=int, default=0, help="1 = 對照組：拿掉「沒人碰的話，球接下來 1 秒會到哪」（那 17 格的權重固定是 0，等於看不到）")
     a("--comm", type=int, default=0, help="1 = 2 對 2 的隊友即時溝通：知道隊友真正在哪、正要往哪動")
     a("--past", type=int, default=0, help="1 = 也看沒推算過的舊畫面（反應時間之前，再往回 12 格）")
     a("--p_old", type=float, default=0.25)
@@ -121,6 +122,12 @@ class Trainer:
             if c.comm and not k["cfg"].get("comm", 0):
                 with torch.no_grad():
                     s.pi.net.ent[0].weight[:, 12:14] = 0         # 隊友的命令放在這兩格，以前固定是 0、權重沒練過：先歸零，一開始打法才不變
+        if c.no_path:                                            # 球的第 7～23 格：1 秒內的 6 個位置、會進哪個門、多久後進（src/view.py）
+            for net in (s.pi.net, s.vf):
+                w = net.ball[0].weight
+                with torch.no_grad():
+                    w[:, 7:24] = 0
+                w.register_hook(lambda d: torch.cat([d[:, :7], torch.zeros_like(d[:, 7:24]), d[:, 24:]], 1))
         s.ema = copy.deepcopy(s.pi)
         s.opt = torch.optim.Adam([*s.pi.parameters(), *s.vf.parameters()], lr=c.lr, eps=1e-5, fused=True)
         s.vd = ValueDist(device)
