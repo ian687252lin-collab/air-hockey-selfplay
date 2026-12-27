@@ -273,11 +273,11 @@ const Hockey = (() => {
   }
   const TABLE = [[0, 0]]; for (const s of R.SPEEDS) for (let i = 0; i < R.DIRS; i++) { const a = 2 * Math.PI * i / R.DIRS; TABLE.push([Math.cos(a) * s * VMAX, Math.sin(a) * s * VMAX]) }
   let vf = null;
-  // 大師開球不拖時間：1 對 1 遮住比分（落後時會把球放著 5～7 秒）；2 對 2 球停在自己這邊時，讓它以為 7 秒已經用掉 5 秒（不然每次都站 5 秒才打）
+  // 大師開球不拖時間。1 對 1：遮住比分（落後時會把球放著 5～7 秒），前 4 秒讓它以為剛拿到球；2 對 2：球停在自己這邊時，讓它以為 7 秒已經用掉 5 秒（不然每次都站 5 秒才打）
   const hurry = (mode, x) => {
-    const b = SELF + 3 * ENT;
-    if (mode == 0) { x[12] = x[13] = 0; for (let i = 0; i < 3; i++) x[SELF + i * ENT + 8] = 0 }
-    if (mode == 1 && x[b + 2] < 0 && Math.hypot(x[b + 3], x[b + 4]) < .3) x[b + 24] = Math.max(x[b + 24], 5 / R.HOLD_S);
+    const b = SELF + 3 * ENT, mine = x[b + 2] < 0 && Math.hypot(x[b + 3], x[b + 4]) < .3;
+    if (mode == 0) { x[12] = x[13] = 0; for (let i = 0; i < 3; i++) x[SELF + i * ENT + 8] = 0; if (mine && x[b + 24] < 4 / R.HOLD_S) x[b + 24] = Math.min(x[b + 24], .4 / R.HOLD_S) }
+    if (mode == 1 && mine) x[b + 24] = Math.max(x[b + 24], 5 / R.HOLD_S);
     return x;
   };
   // pi：哪個 AI；x：看到的畫面 -> 自己視角的速度命令。temp = 出手的隨機程度，0 = 每次都選最想做的。score：每個選項的分數（給 wish 用）

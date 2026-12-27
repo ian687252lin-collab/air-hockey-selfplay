@@ -21,7 +21,7 @@
       </div>
       <p class="note" id="rule"></p>
       <div class="field"><span class="label">AI 有多強</span><div class="seg" id="levels" role="radiogroup" aria-label="AI 有多強"></div><p class="note" id="lnote"></p></div>
-      <div class="field"><span class="label">一場最多</span><div class="seg" id="mins" role="radiogroup" aria-label="一場最多幾分鐘"></div></div>
+      <div class="field"><span class="label">一場最多幾分鐘</span><div class="seg" id="mins" role="radiogroup" aria-label="一場最多幾分鐘"></div></div>
       <button class="go" id="go">載入中…</button>
       <div class="more">
         <button id="watch">看 AI 自己打</button>
@@ -34,7 +34,7 @@
 
     <section class="page" id="p-custom" hidden>
       <header><button class="back" data-page="home">回首頁</button><h2>自訂比賽</h2></header>
-      <p class="note">每個位置都可以換 AI、換身體。只有自由玩用得到；報告裡的成績都是照正式規則考的。</p>
+      <p class="note" id="c-note"></p>
       <div class="seg" id="c-modes" role="radiogroup" aria-label="玩法"></div>
       <div id="c-seats"></div>
       <div class="knobs" id="c-match"></div>
@@ -43,7 +43,7 @@
 
     <section class="page" id="p-lab" hidden>
       <header><button class="back" data-page="home">回首頁</button><h2>重現實驗</h2></header>
-      <p class="note">報告裡的關鍵數字，現場打給你看。打越多場，結果會越接近量到的數字；只打幾場時差很多是正常的。</p>
+      <p class="note">我們讓 AI 互打 1,000 場量過的幾件事，現場打給你看。打越多場，結果會越接近量到的數字；只打幾場時差很多是正常的。</p>
       <div id="l-list"></div>
     </section>
 
@@ -72,7 +72,7 @@
         <figure id="curve" hidden></figure>
         <table id="facts"></table>
         <button class="go" id="again"></button>
-        <div class="two"><button class="text" id="rerun" hidden>重播最後一球</button><button class="text" id="home">回選單</button></div>
+        <div class="two"><button class="text" id="rerun" hidden>重播最後進球</button><button class="text" id="home">回選單</button></div>
         <div id="slot"></div>
       </div>
     </div>

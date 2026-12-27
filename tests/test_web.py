@@ -206,7 +206,7 @@ def test_awkward_players(browser):
 
 
 WAITS = """([mode, score, quick]) => { const pi = new Hockey.Net(AIS.best), out = [];
-  for (let i = 0; i < 24; i++) {
+  for (let i = 0; i < 80; i++) {
     const g = new Hockey.Game(mode); g.lost = score.slice(); g.t = 7200; g.serve(0, 2); g.hist.fill(g.snap());
     while (Math.hypot(...g.bv[0]) < .3 && g.hold[0] < 415) {
       const c = [0, 1, 2, 3].map(k => { if (mode == 0 && k > 1) return [0, 0];
@@ -227,7 +227,7 @@ def test_master_does_not_stall(browser):
     hurry = "([m, n]) => { const x = new Float32Array(n).fill(.1); x[SELF + 3 * ENT + 2] = -.5; return Array.from(Hockey.hurry(m, x)).flatMap((v, j) => Math.abs(v - .1) < 1e-6 ? [] : [j]) }".replace("SELF", str(view.SELF)).replace("ENT", str(view.ENT))
     ball = view.SELF + 3 * view.ENT
     changed = [set(q.evaluate(hurry, [m, DIM])) - {ball + 2} for m in range(3)]
-    assert changed == [{12, 13} | {view.SELF + k * view.ENT + 8 for k in range(3)}, {ball + 24}, set()]
+    assert changed == [{12, 13, ball + 24} | {view.SELF + k * view.ENT + 8 for k in range(3)}, {ball + 24}, set()]
     for mode, score in ((0, [0, 0, 3, 0]), (1, [0, 0, 0, 0])):
         old, new = (q.evaluate(WAITS, [mode, score, z]) for z in (False, True))
         print(f"玩法 {mode}：拖 {old:.1f} 秒 → {new:.1f} 秒")
@@ -261,7 +261,9 @@ def test_exam_lab_and_custom_work_from_start_to_end(browser):
         assert len(r["aim"]) == 3 and all(a["bits"] > 5 and not a["miss"] for a in r["aim"]) and [p["id"] for p in r["play"]] == ["easy", "sharp"]
         q.click("#again")
         q.wait_for_function("state == 'menu' && !$('#e-old').hidden")
-        assert "反應：0." in q.evaluate("Exam.text()")
+        text = q.evaluate("Exam.text()")
+        (a, b), (c, d) = ((p["me"], p["ai"]) for p in r["play"])
+        assert "反應：0." in text and f"對戰：新手 {a} 比 {b}、神準 {c} 比 {d}（你的球數寫在前面）" in text, text                          # 這個寫法不要改：貼進報告時是照它讀的
         # 和大師打成平手 -> 實力就是大師；每場都大勝 -> 比最強的還強
         same, top = q.evaluate("""() => { const ids = LEVELS.map(l => l.id), at = s => { Exam.result = { ...Exam.result, play: ids.map(id => { const p = 1 / (1 + Math.exp(STRENGTH[id] - s)); return { id, me: Math.round(200 * p), ai: Math.round(200 * (1 - p)) } }) }; return Exam.rank().s }; return [at(0), at(3)] }""")
         assert abs(same) < .05 and 2.5 < top < 3.2, (same, top)
@@ -273,7 +275,7 @@ def test_exam_lab_and_custom_work_from_start_to_end(browser):
         q.wait_for_function("state == 'play'")
         assert q.evaluate("[g.dly.slice(0, 2), g.nk.slice(0, 2).map(v => +v.toFixed(2)), seats.map(s => s.ai)]") == [[16, 6], [.28, .28], ["best", "mid"]]
         q.evaluate("() => { g.lost[2] = 6; g.lost[0] = 3; g.t = TIME_LIMIT_S * FPS - 5; wait = 0 }")
-        q.wait_for_function("$('#l-text').textContent.includes('第 2 場，藍 6 紅 3')")
+        q.wait_for_function("$('#l-text').textContent.includes('第 2 場') && $('#l-text').textContent.includes('大師，反應 0.27 秒　6 球') && $('#l-text').textContent.includes('0.10 秒　3 球')")
         q.click("#pause")
         q.click("#home")
         q.wait_for_function("state == 'menu' && $('#strip').hidden")
@@ -284,9 +286,9 @@ def test_exam_lab_and_custom_work_from_start_to_end(browser):
         q.click("#c-seats .seat:nth-child(4) summary")
         q.click("#c-seats .seat:nth-child(4) .seg button[data-v=sharp]")
         q.evaluate("() => { const i = document.querySelectorAll('#c-seats .seat:nth-child(4) input')[0]; i.value = 30; i.oninput() }")
-        assert "沒練過" in q.evaluate("$('#c-seats .seat:nth-child(4) .alarm').textContent")
+        assert "沒遇過這樣的設定（反應）" in q.evaluate("$('#c-seats .seat:nth-child(4) .alarm').textContent")
         odd, normal = q.evaluate("() => { const say = v => { set.react = v; show(); return $('#rnote').textContent }, old = set.level; set.level = 'sharp'; const out = [say(6), say(null)]; set.level = old; show(); return out }")
-        assert "沒練過" in odd and "考試用的設定" in normal, (odd, normal)                                    # 神準只練過固定的身體，比賽中拉滑桿也要提醒
+        assert "沒練過" in odd and "原本的設定" in normal, (odd, normal)                                    # 神準只練過固定的身體，比賽中拉滑桿也要提醒
         q.click("#c-go")
         q.wait_for_function("state == 'play'")
         assert q.evaluate("[seats.map(s => s.ai || 'me'), g.dly[3], g.nk[3], seats[3].every]") == [["me", "mid", "mid", "sharp"], 30, 0, 2]
@@ -301,4 +303,80 @@ def test_buttons_fit_on_small_phones(browser):
                 q.evaluate("n => page(n)", name)
                 wide = q.evaluate("n => [...document.querySelectorAll('#p-' + n + ' button, #p-' + n + ' .seg')].filter(b => b.offsetParent && (b.getBoundingClientRect().right > innerWidth - 4 || b.getBoundingClientRect().left < 4)).map(b => b.textContent)", name)
                 assert not wide, (w, name, wide)
+        assert not bad, bad
+
+
+def finger(c, q):
+    """用一根手指按、拖、放開"""
+    f = c.new_cdp_session(q)
+    return lambda kind, x=0, y=0: f.send("Input.dispatchTouchEvent", dict(type="touch" + kind, touchPoints=[] if kind == "End" else [dict(x=x, y=y)]))
+
+
+HOLD = "for (let i = 0; i < 60; i++) { g.bp[0] = [0, -.5]; g.bv[0] = [0, 0]; g.hold.fill(0); wait = 0; step() }"      # 球停在自己這邊打 1 秒
+
+
+def test_things_a_first_time_player_ran_into(browser):
+    """12/27 找人扮演第一次玩的人，找到的毛病：每一條都重現一次，之後不會再壞"""
+    with web_page(browser, 1366, 620) as (q, bad):                              # 小筆電
+        low = q.evaluate("() => [$('#menu').scrollHeight - $('#menu').clientHeight, $('#p-home a.text').getBoundingClientRect().bottom]")
+        assert low[0] <= 0 and low[1] <= 620, low                              # 首頁不用捲就看得到最下面
+        q.evaluate("page('lab')"), q.click("#l-list .test:nth-child(1) .foot .small")
+        q.wait_for_function("state == 'play' && !$('#strip').hidden")
+        q.click("#p-lab .back"), q.click("#go")
+        q.wait_for_function("state == 'play' && match.kind == 'quick'")
+        assert q.evaluate("$('#strip').hidden && match.speed == 1")             # 實驗的字和快轉不會留在自己的比賽
+        q.click("#levels button[data-v=easy]")
+        assert "重新開始" in q.inner_text("#go")                                 # 比賽中換難度：寫清楚要按哪裡
+        # 進一球，再打到時間到：結尾沒有進球就不播重播；結果卡片的重播是真正最後進的那一球
+        q.evaluate("() => { set.replay = 'last'; wait = 0; tick = 1; %s g.bp[0] = [0, .85]; g.bv[0] = [0, 4]; g.mp[1] = [.4, .3]; g.hist.fill(g.snap()) }" % HOLD)
+        q.wait_for_function("stats.tape")
+        q.evaluate("() => { %s%s%s g.t = TIME_LIMIT_S * FPS - 3 }" % (HOLD, HOLD, HOLD))
+        q.wait_for_function("$('#call').textContent == '時間到'")
+        assert q.evaluate("!clip")
+        q.wait_for_function("state == 'over'")
+        q.click("#rerun")
+        q.wait_for_function("clip")
+        assert q.evaluate("Math.abs(clip.f[clip.f.length - 8].bp[clip.b][1])") > .85
+        q.keyboard.press("r")                                                   # 重播到一半重新開始：重播的字收掉，而且用新選的難度
+        q.wait_for_function("state == 'play' && !clip && $('#tape').hidden && seats[1].ai == 'easy'")
+        q.evaluate("() => { const i = $('#react'); i.value = 6; i.oninput({ target: i }) }")
+        assert "改成 0.10 秒" in q.inner_text("#lnote")                          # 改過的反應要寫出來，回選單就還原
+        q.keyboard.press("Escape"), q.click("#home")
+        q.wait_for_function("state == 'menu' && set.react == null && seats[0].dly == level('easy').dly")
+        q.evaluate("page('custom')")
+        mine = q.evaluate("localStorage.getItem('hockey.custom')")
+        q.evaluate("page('lab')"), q.click("#l-list .test:nth-child(6) .foot .text")                                 # 「隊友會溝通」按「自己調」：看得出誰會溝通，也不會蓋掉自己的設定
+        assert [("會溝通" in t) for t in q.locator("#c-seats .seat summary").all_inner_texts()] == [True, True, False, False]
+        assert q.evaluate("localStorage.getItem('hockey.custom')") == mine
+        q.evaluate("page('home')"), q.evaluate("page('custom')")
+        assert q.evaluate("$('#c-seats summary span').textContent") == "你"
+        q.click("#c-go")
+        q.wait_for_function("state == 'play'")
+        for want in ("state == 'pause'", "state == 'menu' && $('#menu').dataset.page == 'custom'", "$('#menu').dataset.page == 'home'"):      # 上一頁：暫停 → 選單 → 首頁
+            q.go_back(), q.wait_for_function(want), q.wait_for_timeout(100)
+        assert not bad, bad
+    with web_page(browser, 360, 640, True) as (q, bad):                         # 小手機：測驗自己
+        touch = finger(q.context, q)
+        q.evaluate("page('exam')"), q.tap("#e-go")
+        q.wait_for_function("state == 'card'")
+        q.tap("#again")
+        q.wait_for_function("state == 'exam'")
+        touch("Start", 180, 500), q.wait_for_function("performance.now() > Exam.now.t.free + 50"), touch("Move", 230, 500)
+        q.wait_for_function("$('#call').textContent.startsWith('太早動了')")
+        touch("Move", 180, 500), q.wait_for_function("Exam.now.t.shown")        # 提示停著的時候把手指移回來，不再算一次太早動
+        q.wait_for_timeout(150), touch("Move", 180 + 20 * q.evaluate("Exam.now.t.side"), 500)
+        q.wait_for_function("Exam.result.react.length == 1 && $('#call').textContent.endsWith('秒')")
+        assert q.evaluate("Exam.result.early") == 1
+        q.set_viewport_size(dict(width=640, height=360))                        # 轉橫真的會停；離開要按兩次
+        q.wait_for_function("state == 'card' && $('#title').textContent == '暫停'")
+        q.set_viewport_size(dict(width=360, height=640))
+        q.tap("#home")
+        assert q.evaluate("state") == "card" and "真的要離開" in q.inner_text("#home")
+        q.tap("#home"), q.wait_for_function("state == 'menu'"), q.evaluate("page('home')")
+        for _ in range(2):                                                      # 上一場把卡片往下滑過，下一場打完還是從最上面看
+            q.tap("#go"), q.wait_for_function("state == 'play'")
+            q.evaluate("() => { wait = 0; tick = 1; g.t = TIME_LIMIT_S * FPS - 3 }")
+            q.wait_for_function("state == 'over'")
+            assert q.evaluate("$('#cover').scrollTop") == 0
+            q.evaluate("() => { $('#cover').scrollTop = 400; $('#home').click() }"), q.wait_for_function("state == 'menu'")
         assert not bad, bad

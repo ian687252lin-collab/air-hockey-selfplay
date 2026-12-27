@@ -67,7 +67,7 @@ def run(a, b, worlds, dly, dly_b, sec, front=0.0, seed=79, nk=NK):
                 att += torch.bincount((~is_a[i, s.start[i]]).long(), minlength=2)
             back = torch.where(s.start >= 0, True, back & ~s.hit)                  # 射門之後還沒有人碰過
             met = (met & (s.start < 0)) | (s.hit & (s.open >= 0) & (s.team != s.open))       # 這次進攻守的人碰到過球
-            hit = s.hit & ((s.team == s.open) | (s.open < 0))                      # 進攻的人（或還在自己半場的人）出手
+            hit = s.hit                                                            # 誰碰都要記：直接把對方的射門打回去也是出手。以前這種漏記，會從對方出手開始算（12/27 改正）；下面只用「守的人沒碰到」的進球，最後碰球的一定是進球的人
             d = g.mp[W, 1 - s.who.clamp(min=0)]                                    # 對面守的人
             th = torch.where(hit, now.float(), th)
             sp, bank = torch.where(hit, g.bv[:, 0].norm(dim=-1), sp), torch.where(hit, 0.0, bank)

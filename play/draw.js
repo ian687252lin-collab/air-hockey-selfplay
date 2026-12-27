@@ -138,7 +138,7 @@ function render(a, b, f, dt, mind = -1, cam = null) {
   if (eye?.mind && set.wish) drawWish(at[mind], mind, eye.mind);
   at.forEach((p, k) => b.on[k] && mallet(p, team(g.mode, k)));
   if (human && g.mode == 1 && state != 'menu') circle(at[0], RM * .95, '#fff', .014);                                        // 隊友也是藍色，白圈的是自己
-  if (eye && mind != 1 && (set.path || set.ghost || set.wish)) circle(at[mind], RM + .012, '#0d2746', .006, .7);             // 正在看誰的想法
+  if (eye && seats.filter(s => s.ai).length > 1 && (set.path || set.ghost || set.wish)) circle(at[mind], RM + .012, '#0d2746', .006, .7);             // 正在看誰的想法
   for (const r of rings) { r.t -= dt * 5; if (r.t > 0) circle(r.p, RB + (1 - r.t) * (.05 + .1 * r.s), '#6f8fb8', .006, r.t * r.s) } rings = rings.filter(r => r.t > 0);
   sparks = sparks.filter(s => (s[4] -= dt * 2.4) > 0); for (const s of sparks) { s[0] += s[2] * dt; s[1] += s[3] * dt; s[2] *= .96; s[3] *= .96; disc(s, .009 * Math.min(1, s[4] + .3), s[5], Math.min(1, s[4])) }
   if (flash > 0) { const hx = Hockey.halfX(g.mode); x.globalAlpha = flash * .22; x.fillStyle = flashColor; x.beginPath(); x.roundRect(X(-hx), Y(1), 2 * hx * U, 2 * U, Hockey.cornerR(g.mode) * U); x.fill(); x.globalAlpha = 1; flash -= dt * 2 }

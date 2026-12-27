@@ -3,9 +3,18 @@ cd /d "%~dp0"
 echo 只想玩的話不用安裝，直接雙擊「開始玩.bat」。
 echo 這裡裝的是訓練和測試要用的東西，會下載大約 3 GB，請先接上網路。
 pause
+if exist ".venv\Scripts\python.exe" goto packages
+rem 找 Python 3.11：先試 py，再試 python，最後看預設的安裝位置（有些電腦裝 Python 時沒有附 py）
+set "PY="
 py -3.11 --version >nul 2>nul
-if errorlevel 1 goto nopython
-if not exist ".venv\Scripts\python.exe" py -3.11 -m venv .venv
+if not errorlevel 1 set "PY=py -3.11"
+for %%P in (python.exe "%LOCALAPPDATA%\Programs\Python\Python311\python.exe" "%ProgramFiles%\Python311\python.exe") do (
+  if not defined PY %%P -c "import sys; sys.exit(sys.version_info[:2] != (3, 11))" >nul 2>nul && set "PY=%%P"
+)
+if not defined PY goto nopython
+%PY% -m venv .venv
+if errorlevel 1 goto failed
+:packages
 ".venv\Scripts\python.exe" -m pip install -r requirements.txt --extra-index-url https://download.pytorch.org/whl/cu128
 if errorlevel 1 goto failed
 echo.
