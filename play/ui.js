@@ -6,7 +6,7 @@ const keep = (k, v) => { try { localStorage.setItem('hockey.' + k, JSON.stringif
 const el = (tag, text = '', cls = '') => { const e = document.createElement(tag); e.textContent = text; if (cls) e.className = cls; return e };
 const wide = matchMedia('(min-width:1000px)'), flat = matchMedia('(max-width:999px) and (max-height:480px) and (orientation:landscape)');       // flat 和 style.css 蓋住球桌的條件一樣
 const RULE_TEXT = ['先進 7 球贏。球在自己這邊最多 7 秒，超過就換對手開球。', '有黃圈的是你，隊友是 AI，先進 7 球贏。球在自己這邊滿 7 秒，算被進一球。', '每人 3 條命，兩顆球同時打，最後留下的贏。球在自己那區滿 7 秒也扣一條命。'];
-const LEVEL_TEXT = { easy: '練得最少。反應和手都設成和人差不多。', mid: '練的量是新手的 5 倍。反應和手都設成和人差不多。', hard: '練的量是普通的 4 倍。反應和手都設成和人差不多。', best: '練的量是高手的 12 倍。反應和手都設成和人差不多。', sharp: '手完全不會歪、每秒想 30 次，人做不到。想看 AI 最強能打成怎樣，就選它。' };
+const LEVEL_TEXT = { easy: '練得最少。反應和手都設成和人差不多。', mid: '練的量是新手的 5 倍。反應和手都設成和人差不多。', hard: '練的量是普通的 4 倍。反應和手都設成和人差不多。', best: '練的量是高手的 12 倍。反應和手都設成和人差不多。', sharp: '手完全不會歪、每秒想 30 次，人做不到。五種難度裡，最強的就是它。' };
 const set = { mode: saved('mode', 0), level: saved('level', 'mid'), mins: saved('mins', TOUCH ? 3 : 7), react: null, ghost: saved('ghost', null), path: saved('path', null), wish: saved('wish', null), sound: saved('sound', true), replay: saved('replay', 'last') };
 // 「看 AI 在想什麼」的三個開關：沒動過的人（null）看 AI 自己打時，自動打開球路和想往哪動；測驗自己時一律關掉，才公平
 const lit = k => match?.kind == 'exam' && state != 'menu' ? false : set[k] ?? (k != 'ghost' && !human && state != 'menu' && match?.kind != 'lab');
@@ -237,7 +237,7 @@ function show() {
   mark($('#modes'), set.mode); mark($('#levels'), set.level); mark($('#mins'), set.mins); mark($('#replay'), set.replay); $('#lnote').textContent = set.react == null ? LEVEL_TEXT[set.level] : `你把它的反應改成 ${(set.react / FPS).toFixed(2)} 秒了。再按一次「${level(set.level).name}」就還原。`;
   const other = state != 'menu' && match?.kind == 'quick' && (match.mode != set.mode || match.mins != set.mins || seats.some(s => s.ai && s.ai != set.level)); $('#go').textContent = !ready ? '載入中…' : other ? '換成這樣，重新開始' : '開始比賽';
   $('#rule').textContent = (TOUCH ? '手指按住球桌拖動，' : '移動滑鼠，') + '藍色的就跟著走。' + RULE_TEXT[set.mode]; $('#sound').checked = set.sound; for (const k of ['ghost', 'path', 'wish']) { $('#' + k).checked = lit(k); $('#' + k).disabled = match?.kind == 'exam' && state != 'menu' } $('#seen').textContent = human || state == 'menu' ? '你' : '對手';
-  const v = set.react ?? level(set.level).dly, s = v / FPS, [low, high] = level(set.level).knows.dly; $('#react').value = v; $('#rv').textContent = s.toFixed(2) + ' 秒'; $('#rnote').textContent = v < low || v > high ? `「${level(set.level).name}」沒練過這樣的反應，可能會打得怪怪的` : (s < .1 ? '比任何人都快' : s < .2 ? '比一般人快' : s < .3 ? '和人差不多' : s < .4 ? '比一般人慢一點' : '比一般人慢很多') + (v == level(set.level).dly ? '，原本的設定' : '');
+  const v = set.react ?? level(set.level).dly, s = v / FPS, [low, high] = level(set.level).knows.dly; $('#react').value = v; $('#rv').textContent = s.toFixed(2) + ' 秒'; $('#rnote').textContent = v < low || v > high ? `「${level(set.level).name}」沒練過這樣的反應，可能會打得怪怪的` : (s < .1 ? '比任何人都快' : s < .2 ? '比一般人快' : s < .3 ? '和人差不多' : s < .4 ? '比人「看到就按」慢' : s < .55 ? '和人「看清是哪一個再按」差不多' : '比一般人慢') + (v == level(set.level).dly ? '，原本的設定' : '');
 }
 const pick = (key, again) => v => { set[key] = v; keep(key, v); if (key == 'level') set.react = null; show(); if (again && state == 'menu') demo() };
 buttons($('#levels'), LEVELS.map(l => [l.id, l.name, l.sub])); buttons($('#mins'), [2, 3, 5, 7].map(n => [n, String(n)])); buttons($('#replay'), [['last', '最後一球'], ['all', '每一球'], ['off', '不播']]);

@@ -44,8 +44,8 @@ def tests():
              why="平均反應一樣（想得勤的那邊故意慢 1/60 秒），只差多久決定一次。好處很小。"),
         dict(id="talk", title="隊友會溝通", mode=1, blue={**best, "vw": 3, "say": "會溝通的大師"}, red={**best, "say": "不溝通的大師"}, quote=("每個條件值幾球：隊友 隊友互相溝通", A, A),
              why="溝通＝隊友直接告訴你它現在在哪、正要往哪動；球和對手一樣要等反應時間才看得到。"),
-        dict(id="sharp", title="重新練過的「神準」有多強", mode=0, blue={**sharp, "say": "神準"}, red={**fast, "say": "大師，換成同樣的身體"}, quote=SHARP,
-             why="兩邊的身體一樣（手不歪、每秒想 30 次），只差有沒有用這個身體重新練過。"),
+        dict(id="sharp", title="「神準」有多強", mode=0, blue={**sharp, "say": "神準"}, red={**fast, "say": "大師，換成同樣的身體"}, quote=SHARP,
+             why="兩邊的身體一樣（手不歪、每秒想 30 次）。神準從零就用這個身體練，大師沒有，比較吃虧。"),
     ]
 
 
