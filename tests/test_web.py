@@ -267,6 +267,8 @@ def test_exam_lab_and_custom_work_from_start_to_end(browser):
         # 和大師打成平手 -> 實力就是大師；每場都大勝 -> 比最強的還強
         same, top = q.evaluate("""() => { const ids = LEVELS.map(l => l.id), at = s => { Exam.result = { ...Exam.result, play: ids.map(id => { const p = 1 / (1 + Math.exp(STRENGTH[id] - s)); return { id, me: Math.round(200 * p), ai: Math.round(200 * (1 - p)) } }) }; return Exam.rank().s }; return [at(0), at(3)] }""")
         assert abs(same) < .05 and 2.5 < top < 3.2, (same, top)
+        says = q.evaluate("""() => { const all = LEVELS.map(l => l.id), of = (me, ai) => { Exam.result = { ...Exam.result, play: all.map(id => ({ id, me, ai })) }; return Exam.rank().says }; return [of(0, 3), of(3, 0), Exam.text().split('\\n').find(l => l.startsWith('實力'))] }""")
+        assert says[:2] == ["比「新手」還弱一些", "比「神準」還強"] and says[2].startswith("實力：大約比「神準」還強；和大師打，估計每 10 球進 "), says      # 全輸、全贏時不能說「差不多」
 
         q.click("#p-exam .back")
         q.click(".more [data-page=lab]")
@@ -296,12 +298,12 @@ def test_exam_lab_and_custom_work_from_start_to_end(browser):
 
 
 def test_buttons_fit_on_small_phones(browser):
-    """小手機上，選單的每個按鈕都要看得到全部，不會超出螢幕"""
-    for w, h in ((360, 640), (390, 664), (320, 568)):
-        with web_page(browser, w, h, True) as (q, bad):
+    """小手機、投影機和放大的筆電：選單的每個按鈕都要看得到全部，不會超出選單"""
+    for w, h in ((360, 640), (390, 664), (320, 568), (1000, 700), (1024, 768), (1176, 660), (1280, 720), (1366, 768)):
+        with web_page(browser, w, h, w < 1000) as (q, bad):
             for name in ("home", "custom", "lab", "exam"):
                 q.evaluate("n => page(n)", name)
-                wide = q.evaluate("n => [...document.querySelectorAll('#p-' + n + ' button, #p-' + n + ' .seg')].filter(b => b.offsetParent && (b.getBoundingClientRect().right > innerWidth - 4 || b.getBoundingClientRect().left < 4)).map(b => b.textContent)", name)
+                wide = q.evaluate("n => [...document.querySelectorAll('#p-' + n + ' button, #p-' + n + ' .seg')].filter(b => { const r = b.getBoundingClientRect(), z = $('#menu').getBoundingClientRect(); return b.offsetParent && (r.right > z.right - 4 || r.left < z.left + 4 || b.scrollWidth > b.clientWidth + 1) }).map(b => b.textContent)", name)
                 assert not wide, (w, name, wide)
         assert not bad, bad
 
@@ -310,6 +312,78 @@ def finger(c, q):
     """用一根手指按、拖、放開"""
     f = c.new_cdp_session(q)
     return lambda kind, x=0, y=0: f.send("Input.dispatchTouchEvent", dict(type="touch" + kind, touchPoints=[] if kind == "End" else [dict(x=x, y=y)]))
+
+
+def test_things_the_second_tester_ran_into(browser):
+    """12/27 晚上第二次找人試玩，找到的毛病：每一條都重現一次"""
+    with web_page(browser, 1024, 768) as (q, bad):                              # 投影機
+        q.evaluate("page('lab')"), q.click("#l-list .test:nth-child(2) .foot .small")
+        q.wait_for_function("state == 'play' && !$('#strip').hidden")
+        assert q.evaluate("[cv.offsetHeight > 480, $('#l-text').offsetHeight < 90, lit('path')]") == [True, True, False]      # 說明字不會把球桌擠到剩一點點；實驗不自動打開球路
+        q.evaluate("() => { set.replay = 'all'; wait = 0; g.bp[0] = [0, .85]; g.bv[0] = [0, 4]; g.mp[1] = [.4, .3]; g.hist.fill(g.snap()) }")
+        q.wait_for_function("g.lost[2] > 0 && tick > 80")
+        assert q.evaluate("!clip")                                              # 快轉時不插慢動作
+        q.click("#p-lab .back"), q.click("#watch")
+        q.wait_for_function("state == 'play' && match.kind == 'quick'")
+        assert q.evaluate("[lit('path'), lit('wish'), lit('ghost'), $('#path').checked, $('#seen').textContent, $('#hint').hidden]") == [True, True, False, True, "對手", True]
+        q.click(".switch:has(#path)")
+        assert q.evaluate("[set.path, lit('path'), set.wish]") == [False, False, None]                                          # 自己關掉以後就照自己的
+        q.click("#go")
+        q.wait_for_function("state == 'play' && human")
+        assert q.evaluate("[lit('wish'), $('#seen').textContent]") == [False, "你"]
+        # 測驗到一半：旁邊的選單鎖起來、看球路的開關關掉，第 3 關離開也要先問
+        q.evaluate("() => { set.path = true; page('exam') }"), q.click("#e-go")
+        q.wait_for_function("state == 'card'")
+        q.evaluate("() => { Exam.run.rivals = ['easy']; Object.assign(Exam.result, { react: [250], aim: [{ bits: 3, time: .5, miss: 0, cm: 1 }] }); Exam.run.reacts = 1 }"), q.click("#again")
+        q.wait_for_function("state == 'exam'")
+        assert q.evaluate("[$('#menu').inert, lit('path')]") == [True, False]
+        q.click("#pause"), q.click("#home")
+        assert "真的要離開" in q.inner_text("#home")
+        q.click("#home"), q.wait_for_function("state == 'menu'")
+        assert q.evaluate("[$('#menu').inert, Exam.busy, lit('path')]") == [False, False, True]
+        # 自訂比賽：開始的按鈕不用捲就看得到；¾ 的快慢換成看 AI 打時改回正常
+        q.evaluate("page('custom')")
+        assert q.evaluate("$('#c-go').getBoundingClientRect().bottom <= innerHeight && $('#menu').scrollHeight > $('#menu').clientHeight")
+        q.evaluate("() => { [...document.querySelectorAll('#c-match .seg button')].find(b => b.textContent == '¾').click(); $('#c-seats .seat').open = true }")
+        q.click("#c-seats .seat:nth-child(1) .seg button[data-v=mid]")
+        assert "true" in q.evaluate("[...document.querySelectorAll('#c-match .seg button')].map(b => b.getAttribute('aria-checked'))")
+        assert not bad, bad
+    with web_page(browser, 390, 664, True) as (q, bad):                         # 手機
+        tap = finger(q.context, q)
+        q.tap("#watch"), q.wait_for_function("state == 'play'")
+        assert q.is_visible("#hint") and q.evaluate("cv.getBoundingClientRect().bottom <= innerHeight")
+        q.evaluate("() => { pause(); $('#home').click() }"), q.wait_for_function("state == 'menu'")
+        assert not q.is_visible("#hint")
+        for m in range(3):                                                      # 按一下跳過重播，放開的那一下不會按到剛出現的按鈕
+            q.click(f"#modes button[data-v='{m}']"), q.tap("#go"), q.wait_for_function("state == 'play'")
+            q.evaluate("() => { over(); }"), q.wait_for_timeout(450)
+            x, y = q.evaluate("() => { const r = $('#again').getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2] }")
+            q.evaluate("() => { state = document.body.dataset.state = 'play'; const s = snap(); stats.tape = { f: Array(60).fill(s), b: 0 }; replay(over) }")
+            tap("Start", x, y), q.wait_for_function("state == 'over'"), q.wait_for_timeout(60), tap("End"), q.wait_for_timeout(250)
+            assert q.evaluate("state") == "over", "手指放開時按到了再打一場"
+            q.wait_for_timeout(200), q.tap("#home"), q.wait_for_function("state == 'menu'")
+        # 混戰：畫面很卡時自己出局也會馬上有結果；時間到會寫誰第一、自己第幾
+        q.tap("#go"), q.wait_for_function("state == 'play'")
+        q.evaluate("() => { tick = 1; g.on = [0, 1, 1, 1]; ending = 0; wait = 0; step(); window.first = ending; wait = 0; step() }")
+        assert q.evaluate("first > 0 && ending == first")
+        q.wait_for_function("state == 'over'")
+        assert q.inner_text("#title") == "第 4 名"
+        q.wait_for_timeout(450), q.tap("#again"), q.wait_for_function("state == 'play'")
+        q.evaluate("() => { tick = 1; g.lost = [2, 0, 1, 2]; g.t = TIME_LIMIT_S * FPS; g.finish(); over() }")
+        assert q.inner_text("#title") == "第 3 名" and "時間到，右邊剩最多命" in q.inner_text("#sub")
+        assert q.evaluate("[clockOf(59.7), clockOf(119.6), clockOf(125)]") == ["1 分 0 秒", "2 分 0 秒", "2 分 5 秒"]
+        q.wait_for_timeout(450), q.evaluate("$('#home').click()"), q.wait_for_function("state == 'menu'")
+        q.set_viewport_size(dict(width=844, height=390))                        # 橫拿：還沒按開始就先說要拿直的
+        assert q.is_visible("#turn") and "拿直" in q.inner_text("#turn")
+        q.set_viewport_size(dict(width=390, height=664))
+        # 自訂比賽換著打開不同的位置：剛點的那一格不會跑出畫面
+        q.evaluate("page('custom')"), q.tap("#c-modes button[data-v='1']")
+        for k in (4, 2, 3, 1):
+            q.locator(f"#c-seats .seat:nth-child({k}) summary").tap()
+            q.wait_for_timeout(120)
+            top, end = q.evaluate("k => { const r = $(`#c-seats .seat:nth-child(${k}) summary`).getBoundingClientRect(); return [r.top - $('#menu').getBoundingClientRect().top, innerHeight - r.bottom] }", k)
+            assert top >= 0 and end >= 60, (k, top, end)
+        assert not bad, bad
 
 
 HOLD = "for (let i = 0; i < 60; i++) { g.bp[0] = [0, -.5]; g.bv[0] = [0, 0]; g.hold.fill(0); wait = 0; step() }"      # 球停在自己這邊打 1 秒

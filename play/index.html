@@ -63,6 +63,7 @@
       <div id="clock"></div>
     </header>
     <div id="odds"><i></i><span></span></div>
+    <p id="hint" hidden>綠色虛線：球接下來 1 秒的路線。花瓣越長，AI 越想往那邊動。<br>按左上角暫停，可以換一個 AI 看，或把它們關掉。</p>
     <div id="strip" hidden><p id="l-text" role="status"></p><div class="seg" id="l-speed" role="radiogroup" aria-label="播放速度"></div></div>
     <div id="field"><canvas id="c"></canvas><div id="call" aria-live="polite"></div><div id="tape" hidden><b>重播</b><span><i></i></span><small>按一下跳過</small></div></div>
     <div class="cover" id="cover">
@@ -76,7 +77,6 @@
         <div id="slot"></div>
       </div>
     </div>
-    <div id="turn"><p>比賽暫停了，把手機轉直再繼續</p></div>
   </section>
 
   <aside id="side" aria-label="看 AI 在想什麼">
@@ -84,8 +84,8 @@
       <h2>看 AI 在想什麼</h2>
       <div class="seg" id="who" role="radiogroup" aria-label="看誰的想法"></div>
       <p class="note" id="body"></p>
-      <label class="switch"><input type="checkbox" id="ghost"><i></i><span>它眼中的你<small>它看到的是慢半拍的畫面，影子就是它看到的樣子</small></span></label>
-      <label class="switch"><input type="checkbox" id="path"><i></i><span>它算的球路<small>沒人碰的話，球接下來 1 秒會去哪裡</small></span></label>
+      <label class="switch"><input type="checkbox" id="ghost"><i></i><span>它眼中的<b id="seen">你</b><small>淡淡的影子：它看到的是慢半拍的畫面，不是現在的位置</small></span></label>
+      <label class="switch"><input type="checkbox" id="path"><i></i><span>算好的球路<small>綠色虛線：沒人碰的話，球接下來 1 秒會去哪裡（程式算好給它看的）</small></span></label>
       <label class="switch"><input type="checkbox" id="wish"><i></i><span>它想往哪動<small>花瓣越長越想往那邊動，箭頭是它選的</small></span></label>
       <p class="now">現在最想<b id="mind"></b></p>
       <div class="slide" id="slide"><label for="react">AI 的反應時間</label><output id="rv"></output><input type="range" id="react" min="0" max="36" step="1"><small id="rnote"></small></div>
@@ -95,6 +95,7 @@
       <p class="keys">空白鍵暫停，R 重新開始，G 影子，P 球路，D 想往哪動</p>
     </div>
   </aside>
+  <div id="turn"><p>請把手機拿直的，才看得到整張球桌</p></div>
 </main>
 <script>function fail() { const b = document.getElementById('go'); b.textContent = '載入失敗，按這裡重試'; b.onclick = () => location.reload() }</script>
 <script src="ai.js" onerror="fail()"></script>

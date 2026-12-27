@@ -91,7 +91,7 @@ function lights(now) {
 
 // ==== AI 在想什麼（座位 k 的 AI）====
 const dash = (on, off) => x.setLineDash([on * U, off * U]);
-function pathsOf(view, k) {                                    // 它算的球路：沒人碰的話，球接下來 1 秒會去哪裡
+function pathsOf(view, k) {                                    // 算好的球路（程式算好給它看的）：沒人碰的話，球接下來 1 秒會去哪裡
   const r = Hockey.seatRot(g.mode, k), out = [];
   for (let b = 0; b < NB; b++) { const q = view.subarray(SELF + 3 * ENT + b * BALL), at = i => Hockey.toWorld([q[i], q[i + 1]], r); if (q[0]) out.push([at(1), ...Array.from({ length: NPATH }, (_, i) => at(7 + 2 * i))]) }
   return out;
@@ -126,19 +126,19 @@ function render(a, b, f, dt, mind = -1, cam = null) {
   drawBack(); x.setTransform(1, 0, 0, 1, 0, 0); x.clearRect(0, 0, cv.width, cv.height); x.setTransform(dpr * z, 0, 0, dpr * z, dpr * (w / 2 - fx * z + jx), dpr * (h / 2 - fy * z + jy)); x.drawImage(back, 0, 0, w, h); lights(now);
   const mix = (p, q) => p && Math.abs(p[0] - q[0]) + Math.abs(p[1] - q[1]) < .3 ? [p[0] + (q[0] - p[0]) * f, p[1] + (q[1] - p[1]) * f] : q;      // 重新開球是跳過去，不要畫成飛過去
   const eye = mind >= 0 && b.on[mind] ? seats[mind] : null;
-  if (eye?.view && set.path) drawPath(eye.view, mind);
-  if (eye && set.ghost) drawGhost(mind, mix);
+  if (eye?.view && lit('path')) drawPath(eye.view, mind);
+  if (eye && lit('ghost')) drawGhost(mind, mix);
   for (const s of sinks) { s.t -= dt * 4; if (s.t > 0) { const k = 1 - s.t; puck([s.p[0] + s.v[0] * k * .05, s.p[1] + s.v[1] * k * .05], .55 + .45 * s.t, s.t) } } sinks = sinks.filter(s => s.t > 0);
   for (let i = 0; i < NB; i++) if (b.bon[i]) {
     const p = mix(a.bp[i], b.bp[i]), v = Math.hypot(...b.bv[i]); if (!CALM) tail(trail[i], p, v); puck(p);
     const left = HOLD_S - b.hold[i] / FPS;                     // 球在同一邊快滿 7 秒：倒數
-    if (left < 4 && state != 'menu') { x.strokeStyle = '#e0483e'; x.lineWidth = .014 * U; x.beginPath(); x.arc(X(p[0]), Y(p[1]), RB * 1.6 * U, -Math.PI / 2, -Math.PI / 2 + Math.max(0, left) / HOLD_S * 2 * Math.PI); x.stroke(); x.fillStyle = '#c7362c'; x.font = `800 ${.08 * U}px system-ui`; x.textAlign = 'center'; x.textBaseline = 'middle'; x.fillText(Math.max(1, Math.ceil(left)), X(p[0]), Y(p[1]) - RB * 2.9 * U) }
+    if (left < 4 && state != 'menu') { x.strokeStyle = '#e0483e'; x.lineWidth = .014 * U; x.beginPath(); x.arc(X(p[0]), Y(p[1]), RB * 1.6 * U, -Math.PI / 2, -Math.PI / 2 + Math.max(0, left) / HOLD_S * 2 * Math.PI); x.stroke(); x.fillStyle = '#c7362c'; x.font = `800 ${.08 * U}px system-ui`; x.textAlign = 'center'; x.textBaseline = 'middle'; x.fillText(Math.max(1, Math.ceil(left)), X(p[0]), Y(p[1]) + (p[1] > .86 ? 1 : -1) * RB * 2.9 * U) }
   }
   const at = b.mp.map((p, k) => mix(a.mp[k], p));
-  if (eye?.mind && set.wish) drawWish(at[mind], mind, eye.mind);
+  if (eye?.mind && lit('wish')) drawWish(at[mind], mind, eye.mind);
   at.forEach((p, k) => b.on[k] && mallet(p, team(g.mode, k)));
-  if (human && g.mode == 1 && state != 'menu') circle(at[0], RM * .95, '#fff', .014);                                        // 隊友也是藍色，白圈的是自己
-  if (eye && seats.filter(s => s.ai).length > 1 && (set.path || set.ghost || set.wish)) circle(at[mind], RM + .012, '#0d2746', .006, .7);             // 正在看誰的想法
+  if (human && g.mode == 1 && state != 'menu') circle(at[0], RM * 1.12, '#ffb020', .018);                                    // 隊友也是藍色，黃圈的是自己
+  if (eye && seats.filter(s => s.ai).length > 1 && (lit('path') || lit('ghost') || lit('wish'))) circle(at[mind], RM + .012, '#0d2746', .006, .7);             // 正在看誰的想法
   for (const r of rings) { r.t -= dt * 5; if (r.t > 0) circle(r.p, RB + (1 - r.t) * (.05 + .1 * r.s), '#6f8fb8', .006, r.t * r.s) } rings = rings.filter(r => r.t > 0);
   sparks = sparks.filter(s => (s[4] -= dt * 2.4) > 0); for (const s of sparks) { s[0] += s[2] * dt; s[1] += s[3] * dt; s[2] *= .96; s[3] *= .96; disc(s, .009 * Math.min(1, s[4] + .3), s[5], Math.min(1, s[4])) }
   if (flash > 0) { const hx = Hockey.halfX(g.mode); x.globalAlpha = flash * .22; x.fillStyle = flashColor; x.beginPath(); x.roundRect(X(-hx), Y(1), 2 * hx * U, 2 * U, Hockey.cornerR(g.mode) * U); x.fill(); x.globalAlpha = 1; flash -= dt * 2 }

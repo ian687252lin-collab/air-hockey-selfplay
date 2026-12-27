@@ -25,7 +25,7 @@ const Custom = (() => {
   }
   function seat(k) {
     const s = c.seats[k], box = el('details', '', 'seat'), head = el('summary'), dot = el('i'), who = el('b', SEAT_NAMES[c.mode][k]), info = el('span'), body = el('div', '', 'knobs'), alarm = el('p', '', 'alarm');
-    dot.style.background = COLOR[team(c.mode, k)]; box.open = open == k; box.ontoggle = () => { if (box.open) { open = k; for (const d of $('#c-seats').children) if (d != box) d.open = false } };
+    dot.style.background = COLOR[team(c.mode, k)]; box.open = open == k; box.ontoggle = () => { if (!box.open) return; open = k; for (const d of $('#c-seats').children) if (d != box) d.open = false; requestAnimationFrame(() => head.scrollIntoView({ block: 'nearest' })) };      // 上面那格收起來時，剛點的這格不要跑出畫面
     const write = () => { info.textContent = s.me ? '你' : `${level(s.ai).name}・${bodyText(s)}${c.mode == 1 && talks(s) ? '・會溝通' : ''}`; alarm.textContent = s.me ? '' : odd(s); save() };
     const swap = v => { if (v == 'me') c.seats[k] = { me: true }; else c.seats[k] = bodyOf(v); open = k; show() };
     body.append(choice('誰來打', [...(k ? [] : [['me', '你']]), ...LEVELS.map(l => [l.id, l.name])], s.me ? 'me' : s.ai, swap));
@@ -35,7 +35,7 @@ const Custom = (() => {
   }
   function show() {
     $('#c-note').textContent = mine ? `這是「${from}」的設定，改好以後按下面的按鈕看它們打。想自己上場，就把藍色的「誰來打」換成「你」。` : '每個位置都可以換 AI，也可以改它的反應、手和速度。'; mark($('#c-modes'), c.mode); $('#c-seats').replaceChildren(...Array.from({ length: count() }, (_, k) => seat(k)));
-    if (!solo() && c.speed > 1) c.speed = 1;
+    if (!solo() && c.speed > 1 || solo() && c.speed == .75) c.speed = 1;
     $('#c-match').replaceChildren(c.mode == 2 ? slider('每人幾條命', 1, 9, 1, c.lives, v => v + ' 條', v => { c.lives = v; save() }) : slider('先進幾球贏', 1, 15, 1, c.win, v => v + ' 球', v => { c.win = v; save() }), slider('一場最多', 1, 7, 1, c.mins, v => v + ' 分鐘', v => { c.mins = v; save() }),
       choice(solo() ? '播放速度' : '遊戲快慢（放慢時你和 AI 都變慢，等於你多了時間想）', [[.25, '¼'], [.5, '½'], ...(solo() ? [[1, '正常'], [2, '2 倍'], [4, '4 倍'], [8, '8 倍']] : [[.75, '¾'], [1, '正常']])], c.speed, v => { c.speed = v; save() }));
     $('#c-go').textContent = solo() ? '開始看' : '開始比賽'; save();
@@ -62,8 +62,8 @@ const Lab = (() => {
   function again() { const e = now.e; start({ mode: e.mode, seats: seatsOf(e), win: WIN_GOALS, lives: LIVES, mins: TIME_LIMIT_S / 60, speed, kind: 'lab', title: e.title }).then(() => { if (!now || match.kind != 'lab') return; $('#strip').hidden = false; layout(); tell() }) }
   function tell() {
     if (!now || match.kind != 'lab') return; const a = now.a + g.lost[2], b = now.b + g.lost[0];
-    const n = now.e.games.toLocaleString(), want = now.e.share.toFixed(1); $('#l-text').replaceChildren(`${now.e.title}　第 ${now.n + 1} 場\n`, ...name(0, now.e.blue, a), '　', ...name(1, now.e.red, b), '\n' +
-      (a + b ? `每 10 球藍色進 ${(10 * a / (a + b)).toFixed(1)} 球（打 ${n} 場量到 ${want}）` : `打 ${n} 場量到：每 10 球藍色進 ${want} 球`));
+    const n = now.e.games.toLocaleString(), want = now.e.share.toFixed(1); $('#l-text').replaceChildren(`${now.e.title}　第 ${now.n + 1} 場\n`, ...name(0, now.e.blue, a), '　', ...name(1, now.e.red, b), '\n',
+      el('b', a + b ? `每 10 球藍色進 ${(10 * a / (a + b)).toFixed(1)} 球` : '還沒有人進球', 'sum'), a + b ? `（打 ${n} 場量到 ${want}）` : `（打 ${n} 場量到：每 10 球藍色進 ${want} 球）`);
   }
   function done() { now.a += g.lost[2]; now.b += g.lost[0]; now.n++; again() }
   function stop() { now = null; $('#strip').hidden = true }

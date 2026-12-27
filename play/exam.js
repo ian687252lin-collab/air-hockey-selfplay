@@ -5,13 +5,14 @@ const Exam = (() => {
   const DISTS = [.25, .45, .7], SKIP = 2, R0 = .045, REST = 900;           // 兩個圈的距離、前幾下不算、圈的大小、結果停多久再下一球
   const mid = a => { const s = [...a].sort((p, q) => p - q), n = s.length; return n % 2 ? s[n >> 1] : (s[n / 2 - 1] + s[n / 2]) / 2 }, mean = a => a.reduce((p, q) => p + q, 0) / a.length;
   const board1 = () => ({ mode: 0, win: run.goals, lives: LIVES, mins: run.mins, speed: 1, kind: 'exam', seats: [{ me: true }, bodyOf('easy')] });
+  const at = p => { part = p; $('#menu').inert = !!p };        // 測到一半時，旁邊的選單先鎖起來，才不會按到就全部重來
   let part = '', r, t = null, todo = null;                     // r：這次的結果；t：正在做的那一題；todo：按下卡片上的按鈕要做什麼
 
   // ---- 卡片：說明和中間的結果 ----
   function card(title, text, button, then, rows = []) { $('#title').textContent = title; $('#sub').textContent = text; facts(rows, false); $('#curve').hidden = $('#rerun').hidden = true; $('#again').textContent = button; todo = then; say(''); go('card') }
   function begin() {
-    part = ''; t = null; r = { when: new Date().toLocaleString('zh-TW', { hour12: false }), device: TOUCH ? '手機或平板（手指）' : '電腦（滑鼠）', react: [], wrong: 0, early: 0, aim: [], play: [] }; start(board1()).then(() => {
-      card('第 1 關：反應', `球會停在中間，等一下突然往左或往右射過來。${TOUCH ? '手指先按住球桌不動' : '滑鼠先停著不動'}，一看到球動就往球去的那一邊動。一共 ${run.reacts} 次。`, '開始', () => { part = 'react'; go('exam'); fresh() });
+    at(''); t = null; r = { when: new Date().toLocaleString('zh-TW', { hour12: false }), device: TOUCH ? '手機或平板（手指）' : '電腦（滑鼠）', react: [], wrong: 0, early: 0, aim: [], play: [] }; start(board1()).then(() => {
+      card('第 1 關：反應', `球會停在中間，等一下突然往左或往右射過來。${TOUCH ? '手指先按住球桌不動' : '滑鼠先停著不動'}，一看到球動就往球去的那一邊動。一共 ${run.reacts} 次。`, '開始', () => { at('react'); go('exam'); fresh() });
     });
   }
   const next = () => todo?.();
@@ -35,7 +36,7 @@ const Exam = (() => {
 
   // ---- 第 2 關：瞄準（算法同 src/aim_test.py：來回點兩個圈，看多快、多散）----
   function aimIntro() {
-    card('第 2 關：瞄準', `兩個圈輪流亮，${TOUCH ? '用手指點亮的那一個' : '把藍色擊球器移到亮的那一個上面按一下滑鼠'}。越快越好，但要點在圈裡：又快又準，分數就高。三種距離，各 ${run.taps} 下。`, '開始', () => { part = 'aim'; t = { i: 0, n: 0, hits: [], last: 0 }; go('exam'); target = [0, -.75]; g.mp[0] = [0, -.75]; g.mv[0] = [0, 0] }, [['你的反應', `${(mid(r.react) / 1000).toFixed(3)} 秒`], ['大師的反應', '0.267 秒']]);
+    card('第 2 關：瞄準', `兩個圈輪流亮，${TOUCH ? '用手指點亮的那一個' : '把藍色擊球器移到亮的那一個上面按一下滑鼠'}。越快越好，但要點在圈裡：又快又準，分數就高。三種距離，各 ${run.taps} 下。`, '開始', () => { at('aim'); t = { i: 0, n: 0, hits: [], last: 0 }; go('exam'); target = [0, -.75]; g.mp[0] = [0, -.75]; g.mv[0] = [0, 0] }, [['你的反應', `${(mid(r.react) / 1000).toFixed(3)} 秒`], ['大師的反應', '0.267 秒']]);
   }
   const spot = side => [side * DISTS[t.i] / 2, -.5];
   function aimFrame(now, dt) {
@@ -53,7 +54,7 @@ const Exam = (() => {
 
   // ---- 第 3 關：和五個 AI 各打一場 ----
   function playIntro() { card('第 3 關：對戰', `和 ${run.rivals.length} 個 AI 各打一場，先進 ${run.goals} 球或打滿 ${Math.round(run.mins * 60)} 秒。`, `先打${level(run.rivals[0]).name}`, rival, [['你的瞄準分數', bits().toFixed(1)], ['大師的瞄準分數', '平均 3.3，最好 3.8']]) }
-  function rival() { part = 'play'; const id = run.rivals[r.play.length]; start({ ...board1(), seats: [{ me: true }, bodyOf(id)] }) }
+  function rival() { at('play'); const id = run.rivals[r.play.length]; start({ ...board1(), seats: [{ me: true }, bodyOf(id)] }) }
   const scores = () => r.play.map(p => [`打${level(p.id).name}`, `你 ${p.me} 比 ${p.ai}`]);
   function done() {
     r.play.push({ id: run.rivals[r.play.length], me: g.lost[2], ai: g.lost[0] }); const n = r.play.length, rows = scores();
@@ -62,15 +63,17 @@ const Exam = (() => {
   function rank() {                                            // 實力：讓「進球的機會」最符合五場比數的那個位置（大師 = 0，越大越強）
     let s = -1; const all = r.play.filter(p => STRENGTH[p.id] != null); if (!all.length) return null;
     for (let i = 0; i < 60; i++) { let d = -(s + 1) / 4, h = -1 / 4; for (const p of all) { const q = 1 / (1 + Math.exp(STRENGTH[p.id] - s)), n = p.me + p.ai; d += p.me - n * q; h -= n * q * (1 - q) } s -= clamp(d / h, -1, 1) }
-    const like = all.map(p => [Math.abs(STRENGTH[p.id] - s), p.id]).sort((a, b) => a[0] - b[0])[0][1]; return { s, like, share: 10 / (1 + Math.exp(STRENGTH.best - s)) };
+    const like = all.map(p => [Math.abs(STRENGTH[p.id] - s), p.id]).sort((a, b) => a[0] - b[0])[0][1], by = all.map(p => STRENGTH[p.id]), v = STRENGTH[like], near = 10 / (1 + Math.exp(v - s)), name = `「${level(like).name}」`;
+    const says = near < 3.5 && v == Math.min(...by) ? `比${name}還弱一些` : near > 6.5 && v == Math.max(...by) ? `比${name}還強` : `和${name}差不多`;      // 和最弱的打也輸很多、和最強的打也贏很多時，不要說差不多（src/human.py 照這幾種寫法讀）
+    return { s, like, says, share: 10 / (1 + Math.exp(STRENGTH.best - s)) };
   }
   function lines() {
     const k = rank(); return [['日期', r.when], ['用什麼玩', r.device], ['反應', `${(mid(r.react) / 1000).toFixed(3)} 秒（${r.react.length} 次的中間值，最快 ${(Math.min(...r.react) / 1000).toFixed(3)}、最慢 ${(Math.max(...r.react) / 1000).toFixed(3)}；方向反了 ${r.wrong} 次、太早動 ${r.early} 次）`],
       ['瞄準', `${bits().toFixed(2)} 分，又快又準分數就高（近、中、遠的圈：${r.aim.map(a => a.bits.toFixed(2)).join('、')}；每一下平均 ${mean(r.aim.map(a => a.time)).toFixed(2)} 秒，落點散開 ${r.aim.map(a => a.cm.toFixed(1)).join('、')} 公分）`],
-      ['對戰', r.play.map(p => `${level(p.id).name} ${p.me} 比 ${p.ai}`).join('、') + '（你的球數寫在前面）'], ...(k ? [['實力', `大約和「${level(k.like).name}」差不多；和大師打，估計每 10 球進 ${k.share.toFixed(1)} 球`]] : [])];
+      ['對戰', r.play.map(p => `${level(p.id).name} ${p.me} 比 ${p.ai}`).join('、') + '（你的球數寫在前面）'], ...(k ? [['實力', `大約${k.says}；和大師打，估計每 10 球進 ${k.share.toFixed(1)} 球`]] : [])];
   }
   const text = () => '桌上曲棍球 AI：真人測驗\n' + lines().map(([a, b]) => `${a}：${b}`).join('\n') + '\n（大師：反應 0.267 秒，瞄準平均 3.3 分、最好 3.8 分）';
-  function finish() { keep('exam', r); part = ''; const k = rank(); card('測驗完成', k ? `你大約和「${level(k.like).name}」差不多強。` : '', '看完整結果', () => { demo(); page('exam') }, [['反應', `${(mid(r.react) / 1000).toFixed(3)} 秒`], ['瞄準分數', bits().toFixed(1)], ...scores()]) }
+  function finish() { keep('exam', r); at(''); const k = rank(); card('測驗完成', k ? `你的實力大約${k.says}。` : '', '看完整結果', () => { demo(); page('exam') }, [['反應', `${(mid(r.react) / 1000).toFixed(3)} 秒`], ['瞄準分數', bits().toFixed(1)], ...scores()]) }
 
   // ---- 畫面 ----
   const note = (s, part) => { if ($('#odds span').textContent != s) { $('#odds span').textContent = s; oddsText = clockText = ''; $('#odds i').style.width = part * 100 + '%' } };
@@ -86,5 +89,5 @@ const Exam = (() => {
   }
   $('#e-go').onclick = begin;
   $('#e-copy').onclick = async () => { const b = $('#e-copy'); try { await navigator.clipboard.writeText(text()); b.textContent = '複製好了' } catch { const s = getSelection(), q = document.createRange(); q.selectNodeContents($('#e-rows')); s.removeAllRanges(); s.addRange(q); b.textContent = '已選起來，請自己按複製' } setTimeout(() => { b.textContent = '複製結果' }, 2500) };
-  return { run, show, next, done, pause, frame, point, get now() { return { part, t } }, get busy() { return !!part }, get result() { return r }, set result(v) { r = v }, text, rank };
+  return { run, show, next, done, pause, stop: () => at(''), frame, point, get now() { return { part, t } }, get busy() { return !!part }, get result() { return r }, set result(v) { r = v }, text, rank };
 })();
