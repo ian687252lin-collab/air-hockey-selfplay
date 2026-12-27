@@ -116,7 +116,7 @@
 | 想做什麼 | 需要什麼 | 怎麼做 |
 |---|---|---|
 | 玩 | 任何電腦的瀏覽器，不用網路 | Windows 雙擊 `開始玩.bat`；其他電腦打開 `play/index.html` |
-| 跑測試 | Windows、Python 3.11 | 雙擊 `install.bat`（下載約 3 GB），再雙擊 `run_tests.bat` |
+| 跑測試 | Windows、Python 3.11 | 雙擊 `install.bat`（下載約 3 GB，裝好約佔 5 GB），再雙擊 `run_tests.bat` |
 | 自己練一個 AI | 同上，加 NVIDIA 顯示卡 | 照下面做 |
 
 在資料夾空白處按右鍵 →「在終端機中開啟」，貼上這行，練 10 分鐘：
