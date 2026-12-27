@@ -21,7 +21,7 @@ SEED = 401
 INFO = {q[0]: about(*q) for q in LEVELS}
 FILE = {q[0]: str(ROOT / q[3]) for q in LEVELS}
 OUT = ROOT / "reports" / "網頁實驗"
-SHARP = ("手準新版正式 標準 1", "new_a", "main_a")               # 手準新版的正式考試在考試紀錄裡的（說明開頭、甲、乙）；None = 還沒考，現場打
+SHARP = ("手準新版正式 標準 1", "new_b", "main_a")               # 手準新版的正式考試在考試紀錄裡的（說明開頭、甲、乙）；None = 還沒考，現場打
 
 
 def tests():
