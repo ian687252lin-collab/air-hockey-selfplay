@@ -26,7 +26,7 @@ small{color:var(--dim);font-weight:400;font-size:13px}
 .field{display:grid;gap:6px}
 .seg{display:flex;background:var(--deep);border-radius:12px;padding:4px;gap:4px}
 .seg button{flex:1 1 0;min-width:0;min-height:44px;padding:4px 1px;border-radius:9px;font-weight:600;line-height:1.25;color:var(--dim)}
-.seg small{display:block;font-size:12px;font-weight:400;white-space:nowrap}
+.seg small{display:block;font-size:12px;font-weight:400;white-space:nowrap}#levels button{flex:1 1 auto}
 .seg button[aria-checked=true]{background:#24426d;color:var(--ink)}.seg button[aria-checked=true] small{color:#c3d3ea}
 .go{min-height:56px;border-radius:14px;background:var(--blue);color:#04111f;font-size:20px;font-weight:800;width:100%;flex:none}
 .go:hover{background:#56a3ff}.go:active{transform:translateY(1px)}

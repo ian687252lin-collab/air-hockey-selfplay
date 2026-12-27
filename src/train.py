@@ -67,10 +67,16 @@ def config():
     a("--p_fast", type=float, default=0.0, help="多少比例的比賽固定是「一邊 0.267 秒、另一邊 0.07～0.13 秒」")
     a("--p_drop", type=float, default=0.25, help="2 對 2 有多少比例變成 2 打 1")
     a("--blind", type=int, default=0, help="1 = 看不到隊友（標準 3 的對照組）")
-    a("--target", default="", help="只跟這個 .pt 打，專門練來打敗它（標準 4 的破解者）")
+    a("--target", default="", help="只跟這個 .pt 打，專門練來打敗它（標準 4 的破解者）；逗號分開好幾個＝對手每場從裡面挑一個，破解者不知道是哪一個")
     a("--target_temp", type=float, default=1.0, help="要打敗的那個 AI 出手的隨機程度（0 = 每次都選最想做的，和正式考試一樣）")
     a("--target_dly", type=int, default=-1, help="要打敗的那個 AI 反應幾格；-1 = 和自己一樣")
     a("--league", default="", help="慢打快陪練：這幾個 .pt（逗號分開）加上過去的自己，輪流當 --p_old 那些桌子的對手；那些桌子固定是「自己 0.267 秒、對手 0.1 秒」，手和速度照考試")
+    a("--foes", default="", help="1 對 1 專用的陪練（逗號分開的 .pt，通常是專門練來打敗它的破解者）：和過去的自己一起當 1 對 1 的對手，兩邊身體一樣，越難打贏的抽越多；2 對 2、混戰照舊只打過去的自己")
+    a("--p_foes", type=float, default=0.5, help="有 --foes 時，1 對 1 有多少比例的桌子打陪練名單（2 對 2、混戰照 --p_old）")
+    a("--hunt", type=int, default=0, help="一邊練、破解者一邊跟著練：破解者同時打幾桌（0 = 不用）。它的對手永遠是現在的自己；自己 1 對 1 的陪練有一半打現在的它、一半打名單裡以前的")
+    a("--hunt_times", type=int, default=2, help="自己每練一批，破解者練幾批")
+    a("--hunt_million", type=float, default=100, help="破解者每練幾百萬次決定就留一份進陪練名單，再從現在的自己重新開始找弱點")
+    a("--olds", default="", help="一開始就放進「過去的自己」名單的 .pt（逗號分開，三種玩法都會打到）；從別的版本接著練時用")
     a("--carry", default="", help="從這個中途存檔接下去練：決定次數、學習步伐都接著算，只有後半段的練法不同（和 --million 一起用）")
     a("--weak", type=int, default=0, help="1 = 打舊版的桌子有一半改成「自己 0.267 秒，對手是反應快但比較弱的舊版」")
     a("--style", type=float, default=0, help="每場隨機的風格：一半的人進球算 1+s、失球算 1-s（s 在 ±這個數字之間，正的愛進攻、負的愛防守）；要配 --goal")
@@ -102,18 +108,22 @@ class Trainer:
         s.A = len(s.seat)
         s.srot = s.rot.flatten()[s.seat]
         s.smode = s.g.mode[:, None].expand(-1, NP).flatten()[s.seat]
-        # 一部分桌子的對手是過去的自己（4 個位置，各放一個舊版）
+        # 一部分桌子的對手是過去的自己（4 個位置，各放一個舊版）；有 --foes 時 1 對 1 用前 4 個位置、另外兩種玩法用後 4 個
+        apart = bool(c.foes or c.hunt)
+        assert not (apart and (c.league or c.target or c.weak)), "--foes、--hunt 不能和 --league、--target、--weak 一起用"
+        assert c.init or not c.hunt, "--hunt 要從練好的版本接著練（--init）"
+        s.K = 8 if apart else 4
         s.slot = torch.full((c.worlds,), -1, device=device)
         for m in range(3):                         # 每種玩法各留一部分，四個舊版平均分
             i = (s.g.mode == m).nonzero()[:, 0]
-            i = i[:int(len(i) * c.p_old) // 4 * 4]
-            s.slot[i] = torch.arange(len(i), device=device) % 4
+            i = i[:int(len(i) * (c.p_foes if apart and m == 0 else c.p_old)) // 4 * 4]
+            s.slot[i] = torch.arange(len(i), device=device) % 4 + (4 if apart and m else 0)
         k = torch.arange(NP, device=device)[None]
         mine = torch.where(s.g.mode[:, None] == M22, k < 2, k < 1)
         s.mine, s.weak = mine, (s.slot >= 2) if c.weak else torch.zeros_like(s.slot, dtype=torch.bool)      # weak：對手快但弱的桌子
         s.old_seat = ((s.slot[:, None] >= 0) & ~mine).flatten()[s.seat]
         s.sslot = s.slot[:, None].expand(-1, NP).flatten()[s.seat]
-        s.slot_idx = [((s.sslot == i) & s.old_seat).nonzero()[:, 0] for i in range(4)]
+        s.slot_idx = [((s.sslot == i) & s.old_seat).nonzero()[:, 0] for i in range(s.K)]
         s.pi, s.vf = Policy(c.action, c.width, c.past).to(device), Net(BINS, c.width, c.past).to(device)
         if c.init or c.carry:
             k = torch.load(c.init or c.carry, map_location=device, weights_only=False)
@@ -133,20 +143,29 @@ class Trainer:
         s.vd = ValueDist(device)
         s.gam = torch.where(s.smode == MFFA, c.gamma_goal if c.goal_ffa > 0 else c.gamma, 1.0 if c.next else c.gamma_goal if c.goal > 0 else c.gamma)
         s.adv_w = torch.where((s.smode != MFFA) & bool(c.next), c.goal, 1.0)       # 只看下一球時分數是 ±1：學的時候縮回和混戰一樣的大小
-        s.pool, s.wr, s.slot_v = [], [], [0] * 4
+        s.pool, s.wr, s.slot_v = [], [], [0] * s.K
         s.wf = []                                  # 自己 0.267 秒打「快的舊版」的進球比例；-1 = 還沒量過
-        s.slot_par = {k: torch.stack([v] * 4) for k, v in s.pi.state_dict().items()}
-        n = min(len(i) for i in s.slot_idx)
-        s.old_idx = torch.stack([i[:n] for i in s.slot_idx]) if n else None
-        assert n == 0 or n * 4 == s.old_seat.sum(), "四個舊版的座位數要一樣"
-        s.league = [torch.load(f, map_location=device, weights_only=False)["pi"] for f in c.league.split(",") if f]
-        for q in s.league:
-            s.pool.append(s.calm(q)), s.wr.append(0.5), s.wf.append(-1.0)
+        s.slot_par = {k: torch.stack([v] * s.K) for k, v in s.pi.state_dict().items()}
+        s.old_idx = []                             # 每 4 個位置一組：[座位, 那 4 個舊版的權重]，一起算
+        for j in range(0, s.K, 4):
+            q = s.slot_idx[j:j + 4]
+            n = min(len(i) for i in q)
+            assert n * 4 == sum(len(i) for i in q), "四個舊版的座位數要一樣"
+            if n:
+                s.old_idx.append((torch.stack(q), {k: v[j:j + 4] for k, v in s.slot_par.items()}))
+        read = lambda names: [torch.load(f, map_location=device, weights_only=False)["pi"] for f in names.split(",") if f]
+        s.league, foes = read(c.league), (read(c.init) if c.hunt else []) + read(c.foes)      # 有 --hunt 時，第一個永遠是現在的破解者
+        s.n_foes = len(foes)                       # 名單最前面這幾個只打 1 對 1
+        for q in [s.calm(q) for q in s.league] + foes + read(c.olds):
+            s.pool.append(q), s.wr.append(0.5), s.wf.append(-1.0)
         s.add_old()
         if c.target:
-            s.pool[0] = torch.load(c.target, map_location=device, weights_only=False)["pi"]
-            s.pool[0] = s.calm(s.pool[0])
+            s.pool = [s.calm(q) for q in read(c.target)]
+            s.wr, s.wf = [0.5] * len(s.pool), [-1.0] * len(s.pool)
             s.pick_old()
+        s.h, s.h0, s.seg = None, 0, 0             # --hunt：破解者自己也是一個 Trainer；h0 = 這一段從它的第幾次決定開始；seg = 練完幾段
+        if c.hunt:
+            s.h = Trainer(argparse.Namespace(**vars(c) | dict(hunt=0, worlds=c.hunt, modes="1,0,0", foes="", olds="", target=c.init, target_temp=0.0, lr=3e-4, ent=0.003, ent_end=0.002, seed=c.seed + 1)), device)
         s.view = torch.zeros(c.worlds, NP, DIM, device=device)
         s.view2 = torch.zeros_like(s.view)
         T, A = c.steps, s.A
@@ -162,8 +181,8 @@ class Trainer:
         s.total = s.updates = 0
         if c.carry:
             s.total = k["decisions"]
-        s.slot_w, s.slot_n = torch.zeros(4, device=device), torch.zeros(4, device=device)
-        s.slot_g = torch.zeros(2, 4, device=device)              # 打四個舊版：進幾球、失幾球
+        s.slot_w, s.slot_n = torch.zeros(s.K, device=device), torch.zeros(s.K, device=device)
+        s.slot_g = torch.zeros(2, s.K, device=device)            # 打每個位置的舊版：進幾球、失幾球
 
     # ---- 身體條件：每場隨機，AI 只知道自己的 ----
     def bodies(s, which):
@@ -208,13 +227,48 @@ class Trainer:
 
     def pick_old(s):
         """越難打贏的舊版抽越多；「快但弱」的對手則挑和自己勢均力敵的（進球比例接近一半）"""
-        p = torch.tensor([1.0 if s.c.league else (1 - w) ** 2.5 + 0.01 for w in s.wr])      # 陪練名單輪流打，不偏重最強的那幾個
+        s.turn = getattr(s, "turn", -1) + 1
+        p = torch.tensor([1.0 if s.c.league else (1 - w) ** 2.5 + (0.05 if j < s.n_foes else 0.01) for j, w in enumerate(s.wr)])      # --league 輪流打，不偏重最強的那幾個
         even = torch.tensor([math.exp(-((w - 0.5) / 0.1) ** 2) + 0.002 if w >= 0 else 0.3 for w in s.wf])
-        for i in range(4):
-            j = int(torch.multinomial(even if s.c.weak and i >= 2 else p, 1))
+        both = p.clone()
+        both[:s.n_foes] = 0                        # 1 對 1 專用的陪練，不當 2 對 2、混戰的對手
+        for i in range(s.K):
+            j = (4 * s.turn + i) % len(s.pool) if s.c.target else 0 if s.c.hunt and i < 2 else int(torch.multinomial(even if s.c.weak and i >= 2 else p if i < 4 else both, 1))
             s.slot_v[i] = j
             for k, v in s.pool[j].items():
                 s.slot_par[k][i].copy_(v)
+
+    # ---- 一邊練、破解者一邊跟著練（--hunt） ----
+    def chase(s, out=None):
+        """破解者的對手換成現在的自己、練幾批；自己 1 對 1 的前兩個陪練位置換成現在的它。它練滿一段就留一份進名單，再從現在的自己重新開始"""
+        h, c, full = s.h, s.c, s.c.hunt_million * 1e6
+        h.pool[0] = h.calm(s.ema.state_dict())
+        for k, v in h.pool[0].items():
+            h.slot_par[k].copy_(v)
+        for _ in range(c.hunt_times):
+            if h.total - s.h0 < 0.8 * full:
+                h.slot_g.zero_()                   # 只看這一段最後兩成的進球
+            h.rollout()
+            h.learn(min((h.total - s.h0) / full, 1.0))
+        s.pool[0] = {k: v.clone() for k, v in h.pi.state_dict().items()}
+        for k, v in s.pool[0].items():
+            s.slot_par[k][:2].copy_(v)
+        if h.total - s.h0 < full:
+            return
+        s.seg += 1
+        got, gave = h.slot_g.sum(1).tolist()
+        say = f"破解者第 {s.seg} 段：最後兩成每 10 球進 {10 * got / max(got + gave, 1):.2f}（{got + gave:.0f} 球）"
+        print(say, flush=True)
+        if out:
+            with open(out / "hunt.csv", "a", newline="", encoding="utf-8") as f:
+                csv.writer(f).writerow([s.seg, s.total, h.total, round(10 * got / max(got + gave, 1), 3), int(got + gave)])
+        at = s.n_foes                              # 接在破解者那一段的最後面，後面「過去的自己」往後移一格
+        s.pool.insert(at, copy.deepcopy(h.ema.state_dict())), s.wr.insert(at, 0.5), s.wf.insert(at, -1.0)
+        s.n_foes, s.slot_v = at + 1, [j + (j >= at) for j in s.slot_v]
+        for a, b in ((h.pi, s.pi), (h.ema, s.pi), (h.vf, s.vf)):
+            a.load_state_dict(b.state_dict())
+        h.opt = torch.optim.Adam([*h.pi.parameters(), *h.vf.parameters()], lr=h.c.lr, eps=1e-5, fused=True)
+        s.h0 = h.total
 
     def observe(s):
         look(s.g, s.view), look(s.g, s.view2, True)
@@ -238,8 +292,8 @@ class Trainer:
                 a = s.pi.pick(s.pi.raw(d))
                 b["v"][t] = s.vd.mean(s.vf(y))
                 logp = s.pi.logp(d, a)
-                if s.old_idx is not None:
-                    a[s.old_idx] = s.pi.pick(vmap(lambda q, z: functional_call(s.pi, q, (z,)))(s.slot_par, x[s.old_idx]))
+                for seats, par in s.old_idx:
+                    a[seats] = s.pi.pick(vmap(lambda q, z: functional_call(s.pi, q, (z,)))(par, x[seats]))
             b["x"][t], b["y"][t], b["a"][t], b["logp"][t] = x, y, a, logp
             b["ok"][t] = (g.on.flatten()[s.seat] == 1) & ~s.old_seat
             g.cmd.view(-1, 2)[s.seat] = rot_to_world(s.pi.command(a), s.srot)
@@ -257,11 +311,11 @@ class Trainer:
                 late = ((g.done == 1) & (g.t >= int(TIME_LIMIT_S * FPS)))[:, None].expand(-1, NP).flatten()[s.seat] & (d == 0)
                 b["r"][t] = torch.where(two, torch.where(late, b["v"][t], d), b["r"][t])        # 時間到：不好不壞（分數 = 原本的估計）
                 b["end"][t] |= two & (d != 0)                       # 進球就算一段結束，後面的球不往回算
-            if s.old_idx is not None:                              # 進球算給當時在場上的那個舊版（一場常常跨好幾個舊版）
+            if s.old_idx:                                          # 進球算給當時在場上的那個舊版（一場常常跨好幾個舊版）
                 dl = (g.lost - lost).float()
                 ffa = g.mode == MFFA
                 got, gave = torch.where(ffa, dl[:, 1:].sum(1) / 3, dl[:, 2]), dl[:, 0]
-                for i in range(4):
+                for i in range(s.K):
                     m = s.slot == i
                     s.slot_g[0, i] += (got * m).sum()
                     s.slot_g[1, i] += (gave * m).sum()
@@ -291,7 +345,7 @@ class Trainer:
         done, won = s.b["done"], s.b["won"]
         s.stat["matches"] += done.sum()
         s.stat["limit"] += (done & s.b["late"]).sum()
-        for i in range(4):
+        for i in range(s.K):
             m = done & (s.slot == i)
             s.slot_w[i] += (won & m).sum()
             s.slot_n[i] += m.sum()
@@ -352,7 +406,9 @@ class Trainer:
     # ---- 中斷後接著練 ----
     def save_state(s, path, minute):
         d = dict(pi=s.pi.state_dict(), vf=s.vf.state_dict(), ema=s.ema.state_dict(), opt=s.opt.state_dict(),
-                 pool=s.pool, wr=s.wr, wf=s.wf, total=s.total, updates=s.updates, minute=minute, cfg=vars(s.c))
+                 pool=s.pool, wr=s.wr, wf=s.wf, total=s.total, updates=s.updates, minute=minute, cfg=vars(s.c), n_foes=s.n_foes)
+        if s.h:
+            d["h"] = dict(pi=s.h.pi.state_dict(), vf=s.h.vf.state_dict(), ema=s.h.ema.state_dict(), opt=s.h.opt.state_dict(), total=s.h.total, h0=s.h0, seg=s.seg)
         tmp = path.with_suffix(".tmp")
         torch.save(d, tmp)
         os.replace(tmp, path)                     # 先寫暫存檔再換名字，寫到一半斷電也不會壞
@@ -362,7 +418,11 @@ class Trainer:
         for k in ("pi", "vf", "ema", "opt"):
             getattr(s, k).load_state_dict(d[k])
         s.pool, s.wr, s.total, s.updates = d["pool"], d["wr"], d["total"], d["updates"]
-        s.wf = d.get("wf", [-1.0] * len(s.pool))
+        s.wf, s.n_foes = d.get("wf", [-1.0] * len(s.pool)), d.get("n_foes", s.n_foes)
+        if s.h:
+            for k in ("pi", "vf", "ema", "opt"):
+                getattr(s.h, k).load_state_dict(d["h"][k])
+            s.h.total, s.h0, s.seg = d["h"]["total"], d["h"]["h0"], d["h"]["seg"]
         return d["minute"]
 
     def clock(s, t0):
@@ -403,7 +463,7 @@ class Trainer:
                 return print("收到停止要求，已存檔", flush=True)
             if it % 40 == 0:                       # 換一批舊版對手，並更新勝率
                 sw, sn = s.slot_w.tolist(), s.slot_n.tolist()
-                for i in range(4):
+                for i in range(s.K):
                     if sn[i] > 20:
                         j = s.slot_v[i]
                         s.wr[j] = 0.5 * s.wr[j] + 0.5 * sw[i] / sn[i]
@@ -415,6 +475,8 @@ class Trainer:
                 s.pick_old()
             s.rollout()
             L = s.learn(el / c.minutes)
+            if s.h:
+                s.chase(out)
             it += 1
             el = s.clock(t0)
             while marks and el >= marks[0]:
@@ -442,6 +504,8 @@ class Trainer:
         s.save(out / "final.pt", c.minutes)
         if c.weak:
             print("打「快的舊版」的進球比例：", " ".join(f"{w:.2f}" for w in s.wf), flush=True)
+        if c.foes:
+            print("打 1 對 1 陪練的勝率（照名單順序）：", " ".join(f"{w:.2f}" for w in s.wr[:s.n_foes]), flush=True)
         print(f"完成：{s.total:,} 次決定、{s.updates} 次更新、{(time.time() - t0) / 60:.1f} 分鐘，"
               f"顯示卡記憶體最高 {torch.cuda.max_memory_allocated() / 2**30:.1f} GB", flush=True)
 

@@ -1,4 +1,5 @@
 """訓練相關的小檢查。"""
+import copy
 import sys
 from pathlib import Path
 
@@ -95,6 +96,31 @@ def test_breaker_only_plays_the_target(monkeypatch, tmp_path):
     assert any(not torch.equal(new[k], goal[k]) for k in goal)
 
 
+def test_breaker_against_several_targets(monkeypatch, tmp_path):
+    """--target 給好幾個版本：每張桌子的對手真的是那一個，四個（或輪流的六個）都打得到，破解者自己不會混進去"""
+    from src import train
+    monkeypatch.setattr(train, "ROOT", tmp_path)
+    common = ["train", "--worlds", "32", "--steps", "4", "--mb", "64", "--modes", "1,0,0", "--goal", "0.25", "--minutes", "1", "--marks", "1", "--million", "0.001"]
+    files = []
+    for i in range(6):
+        monkeypatch.setattr(sys, "argv", [*common, "--name", f"a{i}", "--seed", str(i)])
+        train.Trainer(train.config(), "cpu").run()
+        files.append(str(tmp_path / "runs" / f"a{i}" / "final.pt"))
+    want = [torch.load(f, weights_only=False)["pi"] for f in files]
+    for n in (4, 6):
+        monkeypatch.setattr(sys, "argv", [*common, "--name", f"b{n}", "--target", ",".join(files[:n]), "--init", files[0]])
+        t, seen = train.Trainer(train.config(), "cpu"), set()
+        for _ in range(3):
+            assert t.slot_v == [(4 * t.turn + i) % n for i in range(4)] and len(t.pool) == n
+            for i, j in enumerate(t.slot_v):
+                assert all(torch.equal(t.slot_par[k][i], v) for k, v in want[j].items())
+            seen |= set(t.slot_v)
+            t.pick_old()
+        assert seen == set(range(n))
+        t.run()
+        assert len(t.pool) == n
+
+
 def test_fast_but_weak_opponents(monkeypatch, tmp_path):
     """--weak：打舊版的桌子有一半是「自己 0.267 秒、對手 0.07～0.13 秒」；--pool_every 多留的舊版有加進去；勝率都是 0～1"""
     from src import train
@@ -151,6 +177,73 @@ def test_league_practises_slow_against_fast(monkeypatch, tmp_path):
     rows = (tmp_path / "runs" / "b" / "log.csv").read_text(encoding="utf-8").splitlines()
     assert rows[0].startswith("分鐘,") and float(rows[-1].split(",")[0]) >= 10
     assert not (tmp_path / "runs" / "b" / "m000.2.pt").exists() and (tmp_path / "runs" / "b" / "m005.0.pt").exists()      # 前面的時間點是上一個版本練的
+
+
+def test_hunter_follows_the_newest_self(monkeypatch, tmp_path):
+    """--hunt：破解者的對手永遠是現在的自己（每次選最想做的）；自己 1 對 1 的前兩個位置永遠是現在的破解者；練滿一段就多留一個、從現在的自己重新開始；中斷後接得起來"""
+    from src import train
+    monkeypatch.setattr(train, "ROOT", tmp_path)
+    common = ["train", "--worlds", "192", "--steps", "4", "--mb", "64", "--modes", "2,1,1", "--goal", "0.25", "--goal_ffa", "0.25", "--minutes", "10", "--marks", "1", "--dly", "17", "--nk", "0", "--fpd", "2"]
+    monkeypatch.setattr(sys, "argv", [*common, "--million", "0.002", "--name", "a"])
+    train.Trainer(train.config(), "cpu").run()
+    f = str(tmp_path / "runs" / "a" / "final.pt")
+    more = [*common, "--million", "0.02", "--name", "b", "--init", f, "--foes", f, "--olds", f, "--p_foes", "0.5", "--hunt", "32", "--hunt_million", "0.0005", "--hunt_times", "2"]
+    monkeypatch.setattr(sys, "argv", more)
+    t = train.Trainer(train.config(), "cpu")
+    assert t.n_foes == 2 and len(t.pool) == 4 and t.K == 8 and t.h.c.worlds == 32 and (t.h.g.mode == 0).all()
+    same = lambda a, b: all(torch.equal(a[k], v) for k, v in b.items())
+    old = copy.deepcopy(t.pool[2])                                 # 「過去的自己」裡的第一個：後面插進新的破解者以後還要在
+    for n in range(1, 7):
+        t.pick_old(), t.rollout(), t.learn(0.1)
+        me, before = copy.deepcopy(t.h.calm(t.ema.state_dict())), t.seg
+        t.chase(tmp_path)
+        assert same(t.h.pool[0], me) and all(torch.equal(t.h.slot_par[k][i], v) for k, v in me.items() for i in range(4))
+        assert t.slot_v[:2] == [0, 0] and all(torch.equal(t.slot_par[k][i], t.pool[0][k]) for k in t.pool[0] for i in (0, 1))
+        assert t.n_foes == 2 + t.seg and len(t.pool) == len(t.wr) == len(t.wf) == 4 + t.seg and same(t.pool[t.n_foes], old)
+        if t.seg > before:
+            assert same(t.h.pi.state_dict(), t.pi.state_dict()) and t.h0 == t.h.total      # 重新開始
+    assert t.seg >= 2 and len((tmp_path / "hunt.csv").read_text(encoding="utf-8").splitlines()) == t.seg
+    t.save_state(tmp_path / "s.pt", 3.0)
+    u = train.Trainer(train.config(), "cpu")
+    assert u.load_state(tmp_path / "s.pt") == 3.0 and (u.n_foes, u.seg, u.h0, u.h.total, len(u.pool)) == (t.n_foes, t.seg, t.h0, t.h.total, len(t.pool))
+    assert same(u.h.pi.state_dict(), t.h.pi.state_dict())
+    u.run()
+    assert (tmp_path / "runs" / "b" / "final.pt").exists()
+
+
+def test_foes_only_play_one_on_one(monkeypatch, tmp_path):
+    """--foes：陪練的破解者只當 1 對 1 的對手；2 對 2、混戰只打過去的自己。每張桌子的對手真的照那個位置的權重出手；越難打贏的抽越多"""
+    from src import train
+    monkeypatch.setattr(train, "ROOT", tmp_path)
+    common = ["train", "--worlds", "192", "--steps", "4", "--mb", "64", "--modes", "2,1,1", "--goal", "0.25", "--goal_ffa", "0.25", "--minutes", "10", "--marks", "1", "--dly", "17", "--nk", "0", "--fpd", "2"]
+    monkeypatch.setattr(sys, "argv", [*common, "--million", "0.002", "--name", "a"])
+    train.Trainer(train.config(), "cpu").run()
+    f = str(tmp_path / "runs" / "a" / "final.pt")
+    monkeypatch.setattr(sys, "argv", [*common, "--million", "0.004", "--name", "b", "--init", f, "--foes", f"{f},{f}", "--olds", f, "--p_foes", "0.5", "--p_old", "0.25"])
+    t = train.Trainer(train.config(), "cpu")
+    one = t.g.mode == 0
+    assert len(t.pool) == 4 and t.n_foes == 2 and t.K == 8
+    assert (t.slot[one] >= 0).float().mean() == 0.5 and 0.2 < (t.slot[~one] >= 0).float().mean() <= 0.25
+    assert t.slot[one].max() == 3 and t.slot[~one][t.slot[~one] >= 0].min() == 4 and (t.g.dly == 17).all()
+    t.wr = [0.1, 0.9, 0.5, 0.5]
+    torch.manual_seed(0)
+    first, last = [], []
+    for _ in range(60):
+        t.pick_old()
+        first += t.slot_v[:4]
+        last += t.slot_v[4:]
+    assert set(last) == {2, 3} and first.count(0) > 3 * first.count(1) > 0
+    # 把 8 個位置的權重都改成「一定選第 i 個動作」，看每個座位是不是照自己桌子的那個位置出手
+    for k, v in t.slot_par.items():
+        v.zero_()
+    for i in range(8):
+        t.slot_par["net.head.bias"][i][10 * i] = 50
+    t.rollout()
+    a = t.b["a"][0]
+    assert (a[t.old_seat] == 10 * t.sslot[t.old_seat]).all() and t.old_seat.sum() > 0
+    assert not t.b["ok"][:, t.old_seat].any()
+    t.run()
+    assert len(t.pool) == 4 + 3 and all(0 <= w <= 1 for w in t.wr)      # 名單 4 個，加上 0.2、2、10 三個存檔點
 
 
 def test_goals_are_credited_to_the_old_version_on_the_table(monkeypatch):
