@@ -553,7 +553,7 @@ def test_broken_saves_and_missing_files(browser):
     for lost, says in (("replay.js", "載入失敗，按這裡重試"), ("ai_mid.js", "載入失敗，檢查網路後再按"), ("ai_value.js", "開始比賽")):
         c = browser.new_context(viewport=dict(width=1500, height=860))
         q = c.new_page()
-        q.route(f"**/{lost}", lambda r: r.abort()), q.goto((ROOT / "play" / "index.html").as_uri())
+        q.route(f"**/{lost}*", lambda r: r.abort()), q.goto((ROOT / "play" / "index.html").as_uri())
         q.wait_for_function("t => document.querySelector('#go').textContent == t", arg=says), q.wait_for_timeout(200)
         assert q.inner_text("#go") == says, lost                                # 沒載到就一直寫著，不會又變回「開始比賽」
         if lost == "ai_mid.js":
@@ -561,7 +561,7 @@ def test_broken_saves_and_missing_files(browser):
         if lost == "ai_value.js":
             q.click("#go"), q.wait_for_function("state == 'play' && wait == 0"), q.wait_for_timeout(400)
             assert q.evaluate("[VALUE.vf === undefined, $('#odds span').textContent, stats.curve.length]") == [True, "", 0]                # 還不會估的時候不要寫「50%」
-        q.unroute(f"**/{lost}")
+        q.unroute(f"**/{lost}*")
         q.keyboard.press("r") if lost == "ai_value.js" else q.click("#go")      # 網路好了
         q.wait_for_function("typeof ready != 'undefined' && ready && VALUE.vf"), q.evaluate("state == 'menu' && $('#go').click()")
         q.wait_for_function("state == 'play' && $('#go').textContent == '開始比賽' && $('#odds span').textContent.startsWith('AI 估：下一球你進')")
