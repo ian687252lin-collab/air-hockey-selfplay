@@ -14,8 +14,9 @@ const X = a => cx + a * U, Y = a => cy - a * U;
 
 // ==== 球桌（不會動，畫一次存起來）====
 function layout() {
-  const r = $('#field').getBoundingClientRect(), hx = Hockey.halfX(g.mode), low = TOUCH ? 34 : 0;                       // 觸控時下面留一點，手指才不會跑出畫面
-  dpr = Math.min(devicePixelRatio || 1, 2); U = Math.max(20, Math.min(r.width / (2 * hx + 2 * RIM), (r.height - low) / (2 + 2 * RIM)));
+  const box = $('#field'), strip = $('#strip'), hx = Hockey.halfX(g.mode), low = TOUCH ? 34 : 0;                       // 觸控時下面留一點，手指才不會跑出畫面
+  const fit = beside => { strip.classList.toggle('beside', beside); const r = box.getBoundingClientRect(); U = Math.max(20, Math.min(r.width / (2 * hx + 2 * RIM), (r.height - low) / (2 + 2 * RIM))); return (r.width - U * (2 * hx + 2 * RIM)) / 2 };      // 傳回桌子一邊空多少
+  dpr = Math.min(devicePixelRatio || 1, 2); strip.style = ''; const side = fit(!strip.hidden); if (side < 140) fit(false); else if (!strip.hidden) Object.assign(strip.style, { top: box.offsetTop + 'px', left: box.offsetLeft + Math.max(0, side - 314) + 'px', width: Math.min(300, side - 14) + 'px' });        // 重現實驗的說明：桌子旁邊夠寬就放旁邊，桌子才不會被擠小
   const w = U * (2 * hx + 2 * RIM), h = U * (2 + 2 * RIM);
   if (cv.width != Math.round(w * dpr) || cv.height != Math.round(h * dpr)) {
     cv.width = Math.round(w * dpr); cv.height = Math.round(h * dpr);

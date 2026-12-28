@@ -35,7 +35,7 @@ def browser():
 @pytest.fixture(scope="module")
 def page(browser):
     q = browser.new_page()
-    for f in ("ai.js", "engine.js"):
+    for f in ("ai.js", "ai_value.js", "engine.js"):
         q.add_script_tag(path=str(ROOT / "play" / f))
     return q
 
@@ -485,7 +485,7 @@ def test_things_a_first_time_player_ran_into(browser):
         q.wait_for_function("state == 'card'")
         q.tap("#again")
         q.wait_for_function("state == 'exam'")
-        touch("Start", 180, 500), q.wait_for_function("performance.now() > Exam.now.t.free + 50"), touch("Move", 230, 500)
+        touch("Start", 180, 500), q.wait_for_function("performance.now() > Exam.now.t.free + 550"), touch("Move", 230, 500)
         q.wait_for_function("$('#call').textContent.startsWith('太早動了')")
         touch("Move", 180, 500), q.wait_for_function("Exam.now.t.shown")        # 提示停著的時候把手指移回來，不再算一次太早動
         q.wait_for_timeout(150), touch("Move", 180 + 20 * q.evaluate("Exam.now.t.side"), 500)
@@ -503,4 +503,100 @@ def test_things_a_first_time_player_ran_into(browser):
             q.wait_for_function("state == 'over'")
             assert q.evaluate("$('#cover').scrollTop") == 0
             q.evaluate("() => { $('#cover').scrollTop = 400; $('#home').click() }"), q.wait_for_function("state == 'menu'")
+        assert not bad, bad
+
+
+def test_keys_restart_and_slow_motion(browser):
+    """12/28 整個網頁測一遍找到的：點過開關以後按鍵全部失效、手機暫停後不能直接重來、慢動作連倒數都變慢（¼ 要等 8 秒）"""
+    with web_page(browser) as (q, bad):
+        q.focus("#levels button[data-v=mid]"), q.keyboard.press("ArrowRight")      # 選項可以用方向鍵換
+        assert q.evaluate("[set.level, document.activeElement.dataset.v]") == ["hard", "hard"]
+        q.click("#go"), q.wait_for_function("state == 'play' && human")
+        was = q.evaluate("lit('ghost')")
+        q.click(".switch:has(#ghost)"), q.keyboard.press("g")                      # 滑鼠點過開關，按鍵還是有用
+        assert q.evaluate("lit('ghost')") == was
+        q.evaluate("() => { g.lost[0] = 3; g.t += 600 }"), q.keyboard.press("Escape")
+        assert q.evaluate("state") == "pause" and q.is_visible("#redo")
+        q.click("#redo"), q.wait_for_function("state == 'play' && g.lost[0] == 0 && g.t == stats.from")
+        q.keyboard.press("Escape"), q.click("#home"), q.wait_for_function("state == 'menu'")
+
+        q.click(".more [data-page=custom]")
+        names = q.evaluate("[...document.querySelectorAll('#p-custom input[type=range]')].map(i => i.ariaLabel + '：' + i.getAttribute('aria-valuetext'))")
+        assert len(names) >= 5 and "反應時間：0.27 秒" in names and not any("null" in n for n in names), names                # 朗讀軟體念得出每一支拉桿
+        q.evaluate("() => { [...document.querySelectorAll('#c-match button')].find(b => b.textContent == '¼').click(); $('#c-go').click() }")
+        got = q.evaluate("""async () => { const until = f => new Promise(ok => { const go = () => f() ? ok(performance.now()) : setTimeout(go, 5); go() }), nap = ms => new Promise(ok => setTimeout(ok, ms));
+          const a = await until(() => state == 'play'), b = await until(() => wait == 0), t = g.t; await nap(1000); return [(b - a) / 1000, match.speed, (g.t - t) / 60] }""")
+        assert 1.6 < got[0] < 3 and got[1] == .25 and .15 < got[2] < .35, got     # 倒數照正常的 2 秒，打球時才是四分之一
+        q.keyboard.press("Escape"), q.click("#home"), q.wait_for_function("state == 'menu'")
+
+        q.click("#p-custom .back"), q.click(".more [data-page=exam]"), q.click("#e-go"), q.wait_for_function("state == 'card'")
+        assert q.evaluate("[$('#ghost').disabled, +getComputedStyle($('#ghost').closest('.switch')).opacity < .5, getComputedStyle($('.now')).visibility, $('#redo').hidden]") == [True, True, "hidden", True]        # 測驗時不能看 AI 在想什麼，開關要看得出來不能按
+        assert not bad, bad
+
+
+def test_broken_saves_and_missing_files(browser):
+    """存檔壞掉照樣能玩（原本整頁打不開）；檔案沒載到要說清楚，網路好了再按就能玩；估贏的機會的網路最後才載入，沒載到也不會亂寫"""
+    with web_page(browser) as (q, bad):
+        def again(k, v):
+            q.evaluate("([k, v]) => { localStorage.clear(); localStorage.setItem('hockey.' + k, v) }", [k, v]), q.reload(), q.wait_for_function("ready && state == 'menu'")
+            q.evaluate("() => { for (const p of ['custom', 'lab', 'exam', 'home']) page(p) }")
+        for k, v in [("mode", "7"), ("mins", '"x"'), ("custom", '{"seats":null}'), ("custom", '{"seats":[]}'), ("custom", '{"mode":5}'), ("exam", "{}"), ("exam", '{"react":[]}')]:
+            again(k, v)
+            assert "undefined" not in q.inner_text("#p-home"), (k, v)
+            q.evaluate("() => { page('custom'); $('#c-go').click() }"), q.wait_for_function("state == 'play'")
+        good = q.evaluate("() => { const c = JSON.parse(localStorage['hockey.custom']); Object.assign(c, { mode: 1, win: 4 }); c.seats[3].dly = 30; c.seats[3].every = 8; return JSON.stringify(c) }")
+        again("custom", good)                                                   # 好的存檔不能被當成壞的丟掉
+        q.evaluate("() => { page('custom'); $('#c-go').click() }"), q.wait_for_function("state == 'play'")
+        assert q.evaluate("[g.mode, g.win, g.dly[3], seats[3].every]") == [1, 4, 30, 8]
+        assert not bad, bad
+
+    for lost, says in (("replay.js", "載入失敗，按這裡重試"), ("ai_mid.js", "載入失敗，檢查網路後再按"), ("ai_value.js", "開始比賽")):
+        c = browser.new_context(viewport=dict(width=1500, height=860))
+        q = c.new_page()
+        q.route(f"**/{lost}", lambda r: r.abort()), q.goto((ROOT / "play" / "index.html").as_uri())
+        q.wait_for_function("t => document.querySelector('#go').textContent == t", arg=says), q.wait_for_timeout(200)
+        assert q.inner_text("#go") == says, lost                                # 沒載到就一直寫著，不會又變回「開始比賽」
+        if lost == "ai_mid.js":
+            assert q.evaluate("!!g && cv.height > 300")                         # AI 沒載到，球桌還是先畫出來
+        if lost == "ai_value.js":
+            q.click("#go"), q.wait_for_function("state == 'play' && wait == 0"), q.wait_for_timeout(400)
+            assert q.evaluate("[VALUE.vf === undefined, $('#odds span').textContent, stats.curve.length]") == [True, "", 0]                # 還不會估的時候不要寫「50%」
+        q.unroute(f"**/{lost}")
+        q.keyboard.press("r") if lost == "ai_value.js" else q.click("#go")      # 網路好了
+        q.wait_for_function("typeof ready != 'undefined' && ready && VALUE.vf"), q.evaluate("state == 'menu' && $('#go').click()")
+        q.wait_for_function("state == 'play' && $('#go').textContent == '開始比賽' && $('#odds span').textContent.startsWith('AI 估：下一球你進')")
+        c.close()
+
+
+def test_lab_does_not_shrink_the_table(browser):
+    """重現實驗的說明放在桌子旁邊，桌子和平常一樣大（原本小筆電少兩成），也不會互相蓋住；手機還是在上面"""
+    for w, h in ((1280, 590), (1536, 730), (1920, 950)):
+        with web_page(browser, w, h) as (q, bad):
+            q.click("#go"), q.wait_for_function("state == 'play'")
+            size = q.evaluate("cv.offsetHeight")
+            q.keyboard.press("Escape"), q.click("#home"), q.wait_for_function("state == 'menu'"), q.evaluate("page('lab')")
+            for i in range(1, q.evaluate("LAB.length") + 1):
+                q.click(f"#l-list .test:nth-child({i}) .foot .small"), q.wait_for_function("i => state == 'play' && match.title == LAB[i].title && !$('#strip').hidden", arg=i - 1)
+                got = q.evaluate("() => { g.lost[2] = 3; g.lost[0] = 1; Lab.tell(); const s = $('#strip').getBoundingClientRect(), c = cv.getBoundingClientRect(), m = $('#stage').getBoundingClientRect(); return [cv.offsetHeight, s.right <= c.left - 4 && s.left >= m.left + 8 && s.bottom < m.bottom, $('#strip').scrollWidth <= $('#strip').clientWidth, $('.bar').style.getPropertyValue('--v')] }")
+                assert got == [size, True, True, "75%"], (w, i, got, size)
+            assert not bad, bad
+    with web_page(browser, 390, 780, True) as (q, bad):
+        q.evaluate("() => { page('lab'); $('#l-list .small').click() }"), q.wait_for_function("state == 'play' && !$('#strip').hidden")
+        assert q.evaluate("$('#strip').getBoundingClientRect().bottom <= cv.getBoundingClientRect().top && !$('.bar').offsetHeight")
+
+
+def test_reaction_test_waits_for_the_hand_to_come_back(browser):
+    """測驗的反應關：看完結果才慢慢把滑鼠移回中間，不算「太早動」（原本晚 0.05 秒就算）；停好以後又先動才算"""
+    with web_page(browser) as (q, bad):
+        q.click(".more [data-page=exam]"), q.click("#e-go"), q.wait_for_function("state == 'card'"), q.click("#again"), q.wait_for_function("state == 'exam'")
+        got = q.evaluate("""async () => { const r = Math.random; Math.random = () => state == 'exam' ? .4 : r(); const nap = ms => new Promise(ok => setTimeout(ok, ms)), until = f => new Promise(ok => { const go = () => f() ? ok() : setTimeout(go, 4); go() });
+          const move = a => { const r = cv.getBoundingClientRect(); $('#stage').dispatchEvent(new PointerEvent('pointermove', { bubbles: true, clientX: r.left + cx + a * U, clientY: r.top + cy + .7 * U, pointerType: 'mouse', pointerId: 7 })) }, out = [];
+          move(0);
+          for (const late of [100, 420]) {                                       // 結果停完以後，再過幾毫秒才開始移回來
+            await until(() => Exam.now.t.shown); let t = Exam.now.t; await nap(150); move(t.side * .3); await until(() => Exam.now.t != t); t = Exam.now.t; const go = t.at;
+            await until(() => performance.now() > t.free + late); for (let k = 9; k >= 0; k--) { move(t.x * k / 10); await nap(15) } move(0);
+            out.push([Exam.result.react.length, Exam.result.early, Exam.now.t == t, t.at > go]);
+          }
+          const t = Exam.now.t; await until(() => performance.now() > t.free + 700); move(.2); out.push([Exam.result.early, $('#call').textContent.slice(0, 4)]); return out }""")
+        assert got == [[1, 0, True, True], [2, 0, True, True], [1, "太早動了"]], got
         assert not bad, bad

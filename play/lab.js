@@ -5,7 +5,7 @@ const sec = f => (f / FPS).toFixed(2) + ' 秒', shaky = v => v == 0 ? '完全不
 const bodyText = s => `反應 ${sec(s.dly)}・手${s.nk ? shaky(s.nk) : '不歪'}・每秒想 ${FPS / s.every} 次${(s.vm ?? 1) != 1 ? `・速度 ${Math.round(s.vm * 100)}%` : ''}`, talks = s => s.vw ?? level(s.ai).vw;       // talks：2 對 2 會不會和隊友溝通
 function slider(label, min, max, by, value, fmt, on) {
   const box = el('label', '', 'slide'), out = el('output', fmt(value)), i = document.createElement('input'); Object.assign(i, { type: 'range', min, max, step: by, value });
-  i.oninput = () => { out.textContent = fmt(+i.value); on(+i.value) }; box.append(el('span', label), out, i); return box;
+  const say = () => { out.textContent = fmt(+i.value); i.setAttribute('aria-valuetext', out.textContent) }; say(); i.setAttribute('aria-label', label); i.oninput = () => { say(); on(+i.value) }; box.append(el('span', label), out, i); return box;
 }
 function choice(label, list, value, on) {
   const box = el('div', '', 'field'), s = el('div', '', 'seg'); s.setAttribute('role', 'radiogroup'); s.setAttribute('aria-label', label);
@@ -14,8 +14,8 @@ function choice(label, list, value, on) {
 
 // ==== 自訂比賽 ====
 const Custom = (() => {
-  const c = { mode: 0, win: WIN_GOALS, lives: LIVES, mins: 3, speed: 1, seats: [{ me: true }, bodyOf('mid'), bodyOf('mid'), bodyOf('mid')], ...saved('custom', {}) };
-  if (!c.seats.every(s => s.me || LEVELS.some(l => l.id == s.ai))) c.seats = [{ me: true }, bodyOf('mid'), bodyOf('mid'), bodyOf('mid')];
+  const fine = v => SEAT_NAMES[v.mode] && v.seats.length == 4 && v.seats.every((s, k) => s.me ? !k : LEVELS.some(l => l.id == s.ai) && [s.dly, s.nk, s.vm].every(Number.isFinite) && [1, 2, 4, 8].includes(s.every)) && [v.win, v.lives, v.mins, v.speed].every(n => n > 0);
+  const c = { mode: 0, win: WIN_GOALS, lives: LIVES, mins: 3, speed: 1, seats: [{ me: true }, bodyOf('mid'), bodyOf('mid'), bodyOf('mid')], ...saved('custom', {}, fine) };
   let open = 1, mine = null, from = '';                        // 哪一個位置是打開的；從實驗帶過來時，自己原本的設定先收著、寫明是哪個實驗
   const save = () => keep('custom', mine || c), copy = v => JSON.parse(JSON.stringify(v)), count = () => c.mode ? 4 : 2, solo = () => c.seats.slice(0, count()).every(s => s.ai);
   function odd(s) {                                            // 超出這個 AI 練習過的範圍
@@ -58,12 +58,14 @@ const Lab = (() => {
       c.append(el('h3', e.title), vs, el('p', e.why, 'note'), el('p', `量到：每 10 球，藍色進 ${e.share.toFixed(1)} 球（打 ${e.games.toLocaleString()} 場）`, 'said'), foot); return c;
     }));
   }
-  const run = e => { now = { e, a: 0, b: 0, n: 0 }; mark($('#l-speed'), speed); again() }, name = (k, s, n) => { const b = el('b', `${'藍紅'[k]}：${s.say}`); b.style.color = COLOR[k]; return [b, `　${n} 球`] };
-  function again() { const e = now.e; start({ mode: e.mode, seats: seatsOf(e), win: WIN_GOALS, lives: LIVES, mins: TIME_LIMIT_S / 60, speed, kind: 'lab', title: e.title }).then(() => { if (!now || match.kind != 'lab') return; $('#strip').hidden = false; layout(); tell() }) }
+  const run = e => { now = { e, a: 0, b: 0, n: 0 }; mark($('#l-speed'), speed); again() }, name = (k, s, n) => { const b = el('b', `${'藍紅'[k]}：${s.say}`); b.style.color = COLOR[k]; return [b, el('span', `　${n} 球`, 'n')] };
+  function again() { const e = now.e; start({ mode: e.mode, seats: seatsOf(e), win: WIN_GOALS, lives: LIVES, mins: TIME_LIMIT_S / 60, speed, kind: 'lab', title: e.title }).then(() => { if (!now || match.kind != 'lab') return; $('#strip').hidden = false; tell(); layout() }) }
   function tell() {
     if (!now || match.kind != 'lab') return; const a = now.a + g.lost[2], b = now.b + g.lost[0];
-    const n = now.e.games.toLocaleString(), want = now.e.share.toFixed(1); $('#l-text').replaceChildren(`${now.e.title}　第 ${now.n + 1} 場\n`, ...name(0, now.e.blue, a), '　', ...name(1, now.e.red, b), '\n',
-      el('b', a + b ? `每 10 球藍色進 ${(10 * a / (a + b)).toFixed(1)} 球` : '還沒有人進球', 'sum'), a + b ? `（打 ${n} 場量到 ${want}）` : `（打 ${n} 場量到：每 10 球藍色進 ${want} 球）`);
+    const n = now.e.games.toLocaleString(), want = now.e.share.toFixed(1), part = (...c) => { const s = el('span', '', 'part'); s.append(...c); return s };
+    const bar = (text, v) => { const s = part(el('small', text), el('i')); s.className = 'bar'; s.setAttribute('aria-hidden', 'true'); if (v != null) s.style.setProperty('--v', v * 10 + '%'); else s.classList.add('none'); return s };                      // 藍色進幾成：這次的和量到的，上下對著看
+    $('#l-text').replaceChildren(part(now.e.title, el('span', `　第 ${now.n + 1} 場`, 'n')), '\n', part(...name(0, now.e.blue, a)), el('span', '　', 'gap'), part(...name(1, now.e.red, b)), '\n',
+      el('b', a + b ? `每 10 球藍色進 ${(10 * a / (a + b)).toFixed(1)}\u00a0球` : '還沒有人進球', 'sum'), part(a + b ? `（打 ${n} 場量到 ${want}）` : `（打 ${n} 場量到：每 10 球藍色進 ${want} 球）`), bar('現在', a + b ? 10 * a / (a + b) : null), bar('量到', now.e.share));
   }
   function done() { now.a += g.lost[2]; now.b += g.lost[0]; now.n++; again() }
   function stop() { now = null; $('#strip').hidden = true }

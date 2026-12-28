@@ -3,7 +3,7 @@
 規則的算法在 play/engine.js（照 src/game.py、src/view.py、src/net.py 一行一行翻過去），數字一律從這裡匯出，不在網頁裡另外寫；
 tests/test_web.py 會逐格比對兩邊是不是一樣。
 用法：python -m src.web_export          換 AI 就改下面的 LEVELS 再執行一次
-產出：play/ai.js（規則數字、評分網路）、play/ai_難度.js（每個難度的 AI，選到才載入）
+產出：play/ai.js（規則數字）、play/ai_難度.js（每個難度的 AI，選到才載入）、play/ai_value.js（評分網路，可以玩了以後才載入）
 """
 import base64
 import json
@@ -79,7 +79,8 @@ def main():
     best = load(JUDGE)
     files = {"ai.js": f"const RULES={js(rules())};\nconst LEVELS={js([about(*q) for q in LEVELS])};\n"
                       f"const LAB={js(lab()['tests'])}, STRENGTH={js(lab()['strength'])};\n"
-                      f"const VALUE={js(dict(chance=best.get('chance', {}), vf=pack(best['vf'])))};\nconst AIS={{}};\n"}
+                      f"const VALUE={js(dict(chance=best.get('chance', {})))};\nconst AIS={{}};\n",
+             "ai_value.js": f"VALUE.vf={js(pack(best['vf']))};\n"}
     for i, _, _, path in LEVELS:
         files[f"ai_{i}.js"] = f"AIS.{i}={js(pack(load(path)['pi'], 'net.'))};\n"
     for f, s in files.items():

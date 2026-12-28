@@ -2,7 +2,7 @@
 'use strict';
 const Exam = (() => {
   const run = { reacts: 12, taps: 14, rivals: LEVELS.map(l => l.id), goals: 3, mins: 1.5 };                                  // 做幾次、打誰（自動測試時會改少）
-  const DISTS = [.25, .45, .7], SKIP = 2, R0 = .045, REST = 900;           // 兩個圈的距離、前幾下不算、圈的大小、結果停多久再下一球
+  const DISTS = [.25, .45, .7], SKIP = 2, R0 = .045, REST = 900, BACK = 500;           // 兩個圈的距離、前幾下不算、圈的大小、結果停多久再下一球、之後多久內還可以把手移回來
   const mid = a => { const s = [...a].sort((p, q) => p - q), n = s.length; return n % 2 ? s[n >> 1] : (s[n / 2 - 1] + s[n / 2]) / 2 }, mean = a => a.reduce((p, q) => p + q, 0) / a.length;
   const board1 = () => ({ mode: 0, win: run.goals, lives: LIVES, mins: run.mins, speed: 1, kind: 'exam', seats: [{ me: true }, bodyOf('easy')] });
   const at = p => { part = p; $('#menu').inert = !!p };        // 測到一半時，旁邊的選單先鎖起來，才不會按到就全部重來
@@ -18,8 +18,9 @@ const Exam = (() => {
   const next = () => todo?.();
 
   // ---- 第 1 關：反應 ----
+  const later = free => free + 600 + Math.random() * 1800;     // 手停好以後，隔一段猜不到的時間球才動
   function fresh(text = '等球動', sub = '') {                    // text：上一球的結果，停 0.9 秒看得清楚；這段時間手可以自由移回來，不算太早動
-    const free = performance.now() + REST; t = { free, at: free + 600 + Math.random() * 1800, side: Math.random() < .5 ? -1 : 1, from: null, p: [0, .25], v: [0, 0], shown: 0, x: t?.x, base: t?.x }; say(text, sub, REST); target = null;
+    const free = performance.now() + REST; t = { free, at: later(free), side: Math.random() < .5 ? -1 : 1, from: null, p: [0, .25], v: [0, 0], shown: 0, x: t?.x, base: t?.x }; say(text, sub, REST); target = null;
   }
   function reactFrame(now, dt) {
     if (now >= t.at && !t.shown) { t.v = [t.side * .55, -2.2]; t.shown = now; t.from = t.x }                        // 這一格畫面上球第一次動
@@ -27,8 +28,12 @@ const Exam = (() => {
     scene([[t.x ?? 0, -.75]], t.p); note(`反應　${r.react.length} / ${run.reacts}`, r.react.length / run.reacts);
   }
   function reactPoint(e, down) {
-    if (TOUCH && !fingers.length) return; const q = place(e)[0]; if (t.x == null || down || performance.now() < t.free) { t.x = t.base = q; return } t.x = q;
-    if (!t.shown) { if (Math.abs(q - t.base) > .05) { r.early++; fresh('太早動了', '球還沒動，先停著') } return }
+    if (TOUCH && !fingers.length) return; const q = place(e)[0], now = performance.now(); if (t.x == null || down) { t.x = t.base = q; return } t.x = q;
+    if (!t.shown) {
+      if (Math.abs(q - t.base) <= (now < t.free ? .02 : .05)) return;
+      if (now < t.free + BACK) { t.base = q; t.free = Math.max(t.free, now + 300); t.at = later(t.free); return }                 // 還在把手移回來：等停好再重新算，不算太早動
+      r.early++; return fresh('太早動了', '球還沒動，先停著');
+    }
     const d = q - (t.from ?? t.base); if (Math.abs(d) < .012) return; const ms = e.timeStamp - t.shown;
     if (Math.sign(d) != t.side) { r.wrong++; return fresh('方向反了', '再一次') } if (ms < 90) { r.early++; return fresh('太早動了', '這麼快一定是用猜的，不算') }
     r.react.push(Math.round(ms)); const text = `${(ms / 1000).toFixed(3)} 秒`; if (r.react.length < run.reacts) return fresh(text); say(text, '', REST); setTimeout(aimIntro, REST, t = { ...t, done: 1 });
@@ -85,7 +90,7 @@ const Exam = (() => {
   function frame(now, dt) { if (part == 'react' && !t.done) reactFrame(now, dt); else if (part == 'aim') aimFrame(now, dt) }
   function point(e, down) { if (e.target.closest?.('#pause')) return; if (part == 'react' && !t.done) reactPoint(e, down); else if (part == 'aim') aimPoint(e, down) }
   function show() {                                            // 選單裡的那一頁：說明、上次的結果
-    const old = saved('exam', null); if (old) r = old; $('#e-old').hidden = !old; if (old) $('#e-rows').replaceChildren(...lines().map(([a, b]) => { const p = el('p'); p.append(el('b', a), el('span', b)); return p }));
+    const old = saved('exam', null, v => v.react.length && v.aim.length && v.play.every(p => LEVELS.some(l => l.id == p.id))); if (old) r = old; $('#e-old').hidden = !old; if (old) $('#e-rows').replaceChildren(...lines().map(([a, b]) => { const p = el('p'); p.append(el('b', a), el('span', b)); return p }));
   }
   $('#e-go').onclick = begin;
   $('#e-copy').onclick = async () => { const b = $('#e-copy'); try { await navigator.clipboard.writeText(text()); b.textContent = '複製好了' } catch { const s = getSelection(), q = document.createRange(); q.selectNodeContents($('#e-rows')); s.removeAllRanges(); s.addRange(q); b.textContent = '已選起來，請自己按複製' } setTimeout(() => { b.textContent = '複製結果' }, 2500) };

@@ -1,16 +1,17 @@
 // 流程和操作：選單、比賽怎麼開始和結束、記分板、聲音、滑鼠和觸控。
 // 規則和 AI 在 engine.js，畫圖在 draw.js，慢動作重播在 replay.js，自訂比賽和實驗在 lab.js，測驗自己在 exam.js。
 'use strict';
-const saved = (k, d) => { try { return JSON.parse(localStorage.getItem('hockey.' + k)) ?? d } catch { return d } };
+const saved = (k, d, ok = () => true) => { try { const v = JSON.parse(localStorage.getItem('hockey.' + k)); return v != null && ok(v) ? v : d } catch { return d } };        // 存的東西壞掉或看不懂（ok 說不行）時，用原本的設定
 const keep = (k, v) => { try { localStorage.setItem('hockey.' + k, JSON.stringify(v)) } catch { } };
 const el = (tag, text = '', cls = '') => { const e = document.createElement(tag); e.textContent = text; if (cls) e.className = cls; return e };
 const wide = matchMedia('(min-width:1000px)'), flat = matchMedia('(max-width:999px) and (max-height:480px) and (orientation:landscape)');       // flat 和 style.css 蓋住球桌的條件一樣
 const RULE_TEXT = ['先進 7 球贏。球在自己這邊最多 7 秒，超過就換對手開球。', '有黃圈的是你，隊友是 AI，先進 7 球贏。球在自己這邊滿 7 秒，算被進一球。', '每人 3 條命，兩顆球同時打，最後留下的贏。球在自己那區滿 7 秒也扣一條命。'];
 const LEVEL_TEXT = { easy: '練得最少。反應和手都設成和人差不多。', mid: '練的量是新手的 5 倍。反應和手都設成和人差不多。', hard: '練的量是普通的 4 倍。反應和手都設成和人差不多。', best: '練的量是高手的 12 倍。反應和手都設成和人差不多。', sharp: '手完全不會歪、每秒想 30 次，人做不到。五種難度裡，最強的就是它。' };
-const set = { mode: saved('mode', 0), level: saved('level', 'mid'), mins: saved('mins', TOUCH ? 3 : 7), react: null, ghost: saved('ghost', null), path: saved('path', null), wish: saved('wish', null), sound: saved('sound', true), replay: saved('replay', 'last') };
+const among = (...list) => v => list.includes(v), yes = among(true, false);
+const set = { mode: saved('mode', 0, among(0, 1, 2)), level: saved('level', 'mid', v => LEVELS.some(l => l.id == v)), mins: saved('mins', TOUCH ? 3 : 7, among(2, 3, 5, 7)), react: null, ghost: saved('ghost', null, yes), path: saved('path', null, yes), wish: saved('wish', null, yes), sound: saved('sound', true, yes), replay: saved('replay', 'last', among('last', 'all', 'off')) };
 // 「看 AI 在想什麼」的三個開關：沒動過的人（null）看 AI 自己打時，自動打開球路和想往哪動；測驗自己時一律關掉，才公平
 const lit = k => match?.kind == 'exam' && state != 'menu' ? false : set[k] ?? (k != 'ghost' && !human && state != 'menu' && match?.kind != 'lab');
-const level = id => LEVELS.find(l => l.id == id) || LEVELS[0]; if (!LEVELS.some(l => l.id == set.level)) set.level = LEVELS[0].id;
+const level = id => LEVELS.find(l => l.id == id) || LEVELS[0];
 
 // ==== 準備一場比賽 ====
 // 一場：{ mode, seats: [{ me } 或 { ai, dly 反應幾格, nk 手歪多少, every 每幾格想一次, vm 最快速度的倍數 }], win, lives, mins, speed, kind }
@@ -19,16 +20,13 @@ const quick = me => ({ mode: set.mode, win: WIN_GOALS, lives: LIVES, mins: set.m
   seats: Array.from({ length: set.mode ? 4 : 2 }, (_, k) => me && k == 0 ? { me } : { ...bodyOf(set.level), ...(set.react == null ? {} : { dly: set.react }) }) });
 let state = 'menu', g, match, seats = [], human = false, ready = false, tick = 0, wait = 0, target = [0, -.8], before, film = [], clip = null, ending = 0, odds = .5, next = .5, stats, eye = 1;
 const brains = {}, rot = k => Hockey.seatRot(g.mode, k);
-function brainOf(id) {                                         // 每個難度的 AI 選到才載入
-  return brains[id] ||= new Promise((ok, no) => {
-    const s = document.createElement('script'); s.src = `ai_${id}.js`;
-    s.onload = () => ok(new Hockey.Net(AIS[id])); s.onerror = () => { delete brains[id]; no() }; document.head.append(s);
-  });
-}
-async function load(m) { const nets = {}; for (const s of m.seats) if (s.ai) nets[s.ai] = await brainOf(s.ai); return nets }
+const fetchJs = f => new Promise((ok, no) => { const s = document.createElement('script'); s.src = f + (document.documentElement.dataset.v || ''); s.onload = ok; s.onerror = () => { s.remove(); no() }; document.head.append(s) });      // data-v：公開版的代號，更新後才不會拿到存著的舊檔
+const brainOf = id => brains[id] ||= fetchJs(`ai_${id}.js`).then(() => new Hockey.Net(AIS[id]), () => { delete brains[id]; throw Error('AI 載入失敗') });                                  // 每個難度的 AI 選到才載入
+let judging; const loadJudge = () => { judging ||= VALUE.vf || fetchJs('ai_value.js').catch(() => { judging = null }) };                                                                    // 估「贏的機會」的網路和 AI 一樣大，等可以玩了再載入
+async function load(m) { const nets = {}; for (const s of m.seats) if (s.ai) nets[s.ai] = await brainOf(s.ai); ready = true; loadJudge(); return nets }
 const snap = () => ({ bp: g.bp.slice(), mp: g.mp.slice(), bv: g.bv.slice(), bon: g.bon.slice(), hold: g.hold.slice(), touch: g.touch.slice(), lost: g.lost.slice(), fouls: g.fouls, on: g.on.slice() });
 function table(m, nets) {
-  if (m.kind != 'lab') Lab.stop(); if (m.kind != 'exam') Exam.stop(); $('#tape').hidden = true; match = m; human = !!m.seats[0].me; seats = m.seats.map(s => ({ ...s, net: nets[s.ai], about: s.ai && level(s.ai) })); g = new Hockey.Game(m.mode, m);
+  if (m.kind != 'lab') Lab.stop(); if (m.kind != 'exam') Exam.stop(); $('#tape').hidden = true; match = m; document.body.dataset.kind = m.kind; human = !!m.seats[0].me; seats = m.seats.map(s => ({ ...s, net: nets[s.ai], about: s.ai && level(s.ai) })); g = new Hockey.Game(m.mode, m);
   seats.forEach((s, k) => { g.dly[k] = s.me ? 0 : s.dly; g.nk[k] = s.me ? 0 : s.nk; g.vm[k] = VMAX * (s.vm ?? 1); g.vw[k] = s.me ? 0 : s.vw ?? s.about.vw });          // 人有自己的反應時間和手
   g.t = Math.round((TIME_LIMIT_S - m.mins * 60) * FPS); tick = wait = ending = 0; film = []; clip = null; odds = next = .5; target = g.mp[0].slice(); before = snap(); clean();
   stats = { from: g.t, fast: [0, 0, 0, 0], hits: [0, 0, 0, 0], aim: [0, 0, 0, 0], took: [0, 0, 0, 0], shot: [-99, -99, -99, -99], last: [-1, -1, -1], half: [0, 0], curve: [], goals: [], tape: null };
@@ -37,7 +35,7 @@ function table(m, nets) {
 function go(s) {
   state = s; document.body.dataset.state = s; $(['pause', 'over'].includes(s) && !wide.matches ? '#slot' : '#side').append($('#tools'));        // 手機沒有右邊那欄，暫停和打完時把開關搬進卡片裡
   const c = $('#cover'), tip = (s == 'play' || s == 'pause') && !human && match?.kind != 'lab' && !wide.matches && (lit('path') || lit('wish'));
-  c.scrollTop = 0; delete $('#home').dataset.sure; $('#home').textContent = '回選單'; show(); trace();                                              // 卡片每次都從最上面開始看
+  c.scrollTop = 0; delete $('#home').dataset.sure; $('#home').textContent = '回選單'; $('#redo').hidden = s != 'pause' || ['exam', 'lab'].includes(match?.kind); show(); trace();                                              // 卡片每次都從最上面開始看
   if (s == 'over' || s == 'card') { c.style.pointerEvents = 'none'; setTimeout(() => { c.style.pointerEvents = '' }, 400) }                         // 手指按一下跳過重播時，放開的那一下不要算成按卡片上的按鈕
   if ($('#hint').hidden == tip) { $('#hint').hidden = !tip; if (g) layout() }                                                                      // 手機看 AI 打：說明虛線和花瓣是什麼
 }
@@ -53,8 +51,8 @@ async function start(m) {
   table(m, nets); go('play'); wait = human ? 3 * 40 : 20; if (!human) say('');
 }
 async function demo(again) {                                   // 選單後面自己打的那一場
-  const m = quick(false); if (!again) { order++; say('') } const me = order;
-  try { const nets = await load(m); if (me != order) return; table(m, nets); ready = true; go('menu') } catch { $('#go').textContent = '載入失敗，檢查網路後再按' }
+  const m = quick(false); if (!again) { order++; say('') } const me = order; if (!g) table(m, {});                         // AI 還在載入時，先把球桌畫出來
+  try { const nets = await load(m); if (me != order) return; table(m, nets); go('menu') } catch { $('#go').textContent = '載入失敗，檢查網路後再按' }
 }
 
 // ==== 每一格 ====
@@ -63,7 +61,7 @@ function think() {
   now.forEach((v, k) => { if (v) seats[k].view = g.look(k) });
   now.forEach((v, k) => { if (v) { const s = seats[k], a = s.about; s.mind = Hockey.decide(s.net, a.hurry ? Hockey.hurry(g.mode, s.view.slice()) : s.view, s.calm ?? a.calm ? 0 : 1); g.cmd[k] = Hockey.toWorld(s.mind.cmd, rot(k)) } });
 }
-function judge() {                                             // AI 估：下一球誰會進、整場誰會贏。把真人當成反應和手都普通的人；目前比數越懸殊，越相信會照這樣下去
+function judge() { if (!VALUE.vf) return;                      // AI 估：下一球誰會進、整場誰會贏。把真人當成反應和手都普通的人；目前比數越懸殊，越相信會照這樣下去
   const d = g.dly[0], n = g.nk[0], a = g.lost[2], b = g.lost[0]; if (human) { g.dly[0] = 16; g.nk[0] = RULES.NK }
   if (g.mode == 2) odds = Hockey.chance(g);
   else { const even = (a + 10) / (a + b + 20), p = Hockey.nextGoal(g); next = p * even / (p * even + (1 - p) * (1 - even)); odds = Hockey.chance(g, { next, even, rate: (VALUE.chance[g.mode].rate * 45 + a + b) / (45 + (g.t - stats.from) / FPS) }) }
@@ -161,7 +159,7 @@ let callEnd = 0; function say(t, sub = '', ms = 0, low = false) { const c = $('#
 let clockText = '', oddsText = '', mindText = '', mindAt = 0; const WAYS = ['右', '右上', '上', '左上', '左', '左下', '下', '右下'];
 function texts(now) {
   const sec = Math.max(0, Math.ceil(TIME_LIMIT_S - g.t / FPS)), t = `${Math.floor(sec / 60)}:${String(sec % 60).padStart(2, '0')}`; if (t != clockText) { $('#clock').textContent = clockText = t; $('#clock').classList.toggle('low', sec <= 15) }
-  const me = mine(), pc = v => Math.round(v * 100) + '%', o = g.mode == 2 ? `AI 估${me}拿第一的機會 ${pc(odds)}` : `AI 估：下一球${me}進 ${pc(next)}，整場${me}贏 ${pc(odds)}`; if (o != oddsText) { $('#odds span').textContent = oddsText = o; $('#odds i').style.width = odds * 100 + '%' }
+  const me = mine(), pc = v => Math.round(v * 100) + '%', o = !VALUE.vf ? '' : g.mode == 2 ? `AI 估${me}拿第一的機會 ${pc(odds)}` : `AI 估：下一球${me}進 ${pc(next)}，整場${me}贏 ${pc(odds)}`; if (o != oddsText) { $('#odds span').textContent = oddsText = o; $('#odds i').style.width = odds * 100 + '%' }
   if (callEnd && now > callEnd) say('');
   const s = seats[eye]; if (now > mindAt && s?.mind && wide.matches) {                  // 右邊那欄：它現在最想做什麼
     mindAt = now + 250; const w = s.mind.wish ||= Hockey.wish(s.mind.score), i = w.dir.indexOf(Math.max(...w.dir)), three = [-1, 0, 1].reduce((a, j) => a + w.dir[(i + j + DIRS) % DIRS], 0), way = WAYS[Math.round((i / DIRS * 4 + rot(eye)) * 2) % 8];
@@ -181,7 +179,8 @@ function loop(now) {
   requestAnimationFrame(loop); if (!g) return; const dt = Math.min(.1, Math.max(0, now - last) / 1000); last = now; if ((state == 'play' || state == 'exam') && flat.matches) pause();
   if (state == 'exam') return Exam.frame(now, dt); if (clip) return playClip(dt);
   if (state == 'play' || state == 'menu') {
-    const sp = match.speed, from = performance.now(); acc += dt * FPS * sp; let n = 0; while (acc >= 1 && n < 6 * Math.max(1, sp) && performance.now() - from < 14 && !clip) { step(); acc--; n++ } if (acc > 1) acc = 0;
+    const sp = wait ? Math.max(1, match.speed) : match.speed, from = performance.now();        // 慢動作只放慢打球，倒數和進球後的停頓照正常速度
+    acc += dt * FPS * sp; let n = 0; while (acc >= 1 && n < 6 * Math.max(1, sp) && performance.now() - from < 14 && !clip) { step(); acc--; n++ } if (acc > 1) acc = 0;
     if (ending && now > ending) { ending = 0; if (state == 'play') set.replay != 'off' && match.speed <= 1 && match.kind != 'exam' && goal() ? replay(over) : over() }
   }
   render(before, g, Math.min(1, acc), dt, state == 'menu' && !wide.matches ? -1 : eye); texts(now);
@@ -203,7 +202,8 @@ for (const n of ['pointerdown', 'pointermove']) addEventListener(n, e => {      
 document.addEventListener('touchmove', e => { if ((state == 'play' || state == 'exam') && e.target.closest?.('#stage')) e.preventDefault() }, { passive: false });
 let tabbed = false;                                            // 用 Tab 鍵選到按鈕時，空白鍵留給那個按鈕
 addEventListener('keydown', e => {
-  const k = e.key.toLowerCase(); if (k == 'tab') tabbed = true; if (e.repeat || e.ctrlKey || e.metaKey || e.altKey || e.target.closest?.('input,textarea') && k != ' ') return;
+  const k = e.key.toLowerCase(); if (k == 'tab') tabbed = true; if (e.repeat || e.ctrlKey || e.metaKey || e.altKey) return;
+  const way = { arrowright: 1, arrowdown: 1, arrowleft: -1, arrowup: -1 }[k], one = e.target.closest?.('[role=radio]'); if (way && one) { const all = [...one.parentElement.children], b = all[(all.indexOf(one) + way + all.length) % all.length]; e.preventDefault(); b.click(); return b.focus() }        // 選項用方向鍵換
   if (clip && [' ', 'enter', 'escape'].includes(k)) { e.preventDefault(); return endClip() }
   const on = state == 'play' || state == 'exam';
   if (k == ' ' && (on || (state == 'pause' || state == 'card') && !(tabbed && e.target.closest?.('button,input')))) { e.preventDefault(); document.activeElement?.blur(); on ? pause() : $('#again').click() }
@@ -236,7 +236,7 @@ $('#go').onclick = () => start(quick(true)); $('#watch').onclick = () => start(q
   const b = $('#home'); if (match?.kind == 'exam' && Exam.busy && !b.dataset.sure) { b.dataset.sure = 1; b.textContent = '真的要離開？要從頭再測一次'; return }
   say(''); Lab.stop(); set.react = null; demo();
 };
-const rematch = () => start(match.kind == 'quick' ? quick(human) : match);                                                    // 打完換了難度或玩法，再打一場就用新的
+$('#redo').onclick = () => rematch(); const rematch = () => start(match.kind == 'quick' ? quick(human) : match);                                                    // 打完換了難度或玩法，再打一場就用新的
 $('#again').onclick = () => { if (state == 'pause') { unlock(); go('play'); last = performance.now(); if (human && tick && !goal()) { wait = Math.max(wait, 45); say('繼續', '', 500, true) } } else if (state == 'card') Exam.next(); else rematch() };
 $('#rerun').onclick = () => { state = document.body.dataset.state = 'play'; replay(() => go('over')) };
 for (const b of document.querySelectorAll('[data-page]')) b.addEventListener('click', () => { if (b.tagName == 'BUTTON') page(b.dataset.page) });
