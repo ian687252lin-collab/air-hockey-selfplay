@@ -386,6 +386,56 @@ def test_things_the_second_tester_ran_into(browser):
         assert not bad, bad
 
 
+REPLAYS = """async ([mode, lv, want]) => {                      // 讓 AI 自己打，每進一球就照每秒 60 張把重播跑一遍，記下每一張的鏡頭和球
+  let seed = 7; Math.random = () => (seed = seed * 16807 % 2147483647) / 2147483647; window.loop = () => { };
+  set.mode = mode; set.level = lv; set.replay = 'off'; const m = quick(false), nets = await load(m), out = [], draw = render; Object.assign(m, { win: 99, lives: 1, mins: 7 });
+  const begin = () => { table(m, nets); go('play'); wait = 0 }; let old = null; begin(); const w = cv.width / dpr, h = cv.height / dpr;
+  for (let n = 0; out.length < want && n < 40000; n++) {
+    step(); if (!stats.tape || stats.tape === old) { if (g.done) begin(); continue }
+    old = stats.tape; const log = []; let end = false; replay(() => { end = true }); const { b, r } = clip, t = old.f, from = t.length + 16 - clip.f.length;
+    let open = 0, shot = -1; for (let i = 1; i < t.length; i++) { const p = t[i - 1].bp[b], q = t[i].bp[b]; if (!t[i - 1].bon[b] || Math.hypot(p[0] - q[0], p[1] - q[1]) > .2) { open = i; shot = -1 } else if (t[i - 1].touch[b] != t[i].touch[b]) shot = i }     // 錄影裡：這一球從哪裡開始、最後一次打到球
+    render = (p, q, f, dt, mind, cam) => {                       // 鏡頭對著哪裡（畫面上的點）、球在桌上和畫面上的位置
+      const z = cam.z, fx = clamp(X(cam.p[0]), w / 2 / z, w - w / 2 / z), fy = clamp(Y(cam.p[1]), h / 2 / z, h - h / 2 / z), c = blend(p.bp[b], q.bp[b], f), sx = (X(c[0]) - fx) * z + w / 2, sy = (Y(c[1]) - fy) * z + h / 2;
+      log.push({ x: (X(0) - fx) * z, y: (Y(0) - fy) * z, z, c, live: q.sunk !== b, room: Math.min(sx, w - sx, sy, h - sy) }); draw(p, q, f, dt, mind, cam) };
+    let sec = 0; for (; !end && sec < 20; sec += 1 / 60) playClip(1 / 60); render = draw;
+    const d = log.slice(1).map((q, i) => [q.x - log[i].x, q.y - log[i].y, q.c[0] - log[i].c[0], q.c[1] - log[i].c[1]]), top = a => Math.max(...a);
+    out.push({ sec, from, open, shot, length: t.length, goal: r, move: top(d.map(q => Math.hypot(q[0], q[1]))), jerk: top(d.slice(1).map((q, i) => Math.hypot(q[0] - d[i][0], q[1] - d[i][1]))), hop: top(d.map(q => Math.hypot(q[2], q[3]))),
+      room: Math.min(...log.filter(q => q.live).map(q => q.room)), zoom: log[log.length - 1].z, last: Hockey.toEgo(log[log.length - 1].c, r), past: top(log.map(q => -1 - Hockey.toEgo(q.c, r)[1])), net: backKey.split(',')[3 + r], still: g.on[r] });
+  }
+  return out }"""
+
+
+@pytest.mark.parametrize("mode, level, goals", [(0, "sharp", 12), (1, "best", 6), (2, "mid", 9)])
+def test_goal_replay_is_smooth_and_shows_the_whole_shot(browser, mode, level, goals):
+    """慢動作重播：鏡頭平順（舊的會停一下、跳 40～59 像素）、球一直在畫面裡、看得到出手和進門、球不會飛出桌子、不會混到上一球"""
+    with web_page(browser) as (q, bad):
+        got = q.evaluate(REPLAYS, [mode, level, goals])
+        assert len(got) == goals and not bad, bad
+        for r in got:
+            assert r["move"] < 25 and r["jerk"] < 5, r                          # 鏡頭：每張最多動幾像素、前後兩張差多少
+            assert r["hop"] < .11, r                                            # 球：一張畫面最多走 10 公分（最快每秒 6 公尺），不會突然跳到別的地方
+            assert r["room"] > 10 and r["zoom"] > 1.2, r                       # 整顆球都看得到，也有拉近
+            assert r["past"] < 1e-6 and r["last"][1] < -.999 and abs(r["last"][0]) < .22, r                       # 停在球門線上
+            assert .9 < r["sec"] < 6, r
+            assert r["from"] >= r["open"], r                                    # 不會混到上一球
+            assert r["shot"] - r["from"] >= 5 or r["from"] == r["open"] or r["shot"] < 0, r                                      # 看得到出手，而且出手前留了一點時間（剛開球就進的，從開球播起；3 秒內都沒人碰的不算）
+            assert mode != 2 or r["net"] == "1" and not r["still"], r                                           # 混戰（這裡每人 1 條命）：現場的球門已經收起來了，重播裡還在
+
+
+def test_replay_after_every_goal_plays_once_and_leaves_time_to_get_ready(browser):
+    """「每一球」：先看現場慶祝再播，播完說換誰開球、留時間準備；同一球不會播兩次；播到一半可以暫停"""
+    with web_page(browser) as (q, bad):
+        r = q.evaluate("""async () => {
+          window.loop = () => { }; set.replay = 'all'; const m = quick(true); table(m, await load(m)); go('play'); tick = 1; const log = [];
+          for (const stop of [false, true]) {
+            wait = 0; g.bp[0] = [0, .8]; g.bv[0] = [0, 4]; g.mp[1] = [.4, .3]; g.hist.fill(g.snap()); const n = g.lost[2]; let party = 0, again = 0; while (g.lost[2] == n) step();
+            while (!clip && party < 99) { step(); party++ } const on = !!clip && !$('#tape').hidden; if (stop) pause(); else for (let i = 0; clip && i < 999; i++) playClip(1 / 60);
+            log.push([on, party > 25 && party < 45, !clip && $('#tape').hidden, wait, $('#call').textContent, state]); go('play'); while (wait) { step(); again += !!clip } log.push(again);
+          } return log }""")
+        assert r == [[True, True, True, 45, "換 AI 開球", "play"], 0, [True, True, True, 45, "換 AI 開球", "pause"], 0], r
+        assert not bad, bad
+
+
 HOLD = "for (let i = 0; i < 60; i++) { g.bp[0] = [0, -.5]; g.bv[0] = [0, 0]; g.hold.fill(0); wait = 0; step() }"      # 球停在自己這邊打 1 秒
 
 
@@ -410,7 +460,7 @@ def test_things_a_first_time_player_ran_into(browser):
         q.wait_for_function("state == 'over'")
         q.click("#rerun")
         q.wait_for_function("clip")
-        assert q.evaluate("Math.abs(clip.f[clip.f.length - 8].bp[clip.b][1])") > .85
+        assert q.evaluate("clip.f[Math.floor(clip.end)].bp[clip.b][1]") > .9
         q.keyboard.press("r")                                                   # 重播到一半重新開始：重播的字收掉，而且用新選的難度
         q.wait_for_function("state == 'play' && !clip && $('#tape').hidden && seats[1].ai == 'easy'")
         q.evaluate("() => { const i = $('#react'); i.value = 6; i.oninput({ target: i }) }")

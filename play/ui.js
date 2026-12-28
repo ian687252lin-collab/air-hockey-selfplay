@@ -1,5 +1,5 @@
-// 流程和操作：選單、比賽怎麼開始和結束、記分板、重播、聲音、滑鼠和觸控。
-// 規則和 AI 在 engine.js，畫圖在 draw.js，自訂比賽和實驗在 lab.js，測驗自己在 exam.js。
+// 流程和操作：選單、比賽怎麼開始和結束、記分板、聲音、滑鼠和觸控。
+// 規則和 AI 在 engine.js，畫圖在 draw.js，慢動作重播在 replay.js，自訂比賽和實驗在 lab.js，測驗自己在 exam.js。
 'use strict';
 const saved = (k, d) => { try { return JSON.parse(localStorage.getItem('hockey.' + k)) ?? d } catch { return d } };
 const keep = (k, v) => { try { localStorage.setItem('hockey.' + k, JSON.stringify(v)) } catch { } };
@@ -83,13 +83,16 @@ const server = () => (g.bp[0][1] < 0 ? ['你', '你們'] : [' AI ', '對手'])[g
 const goal = () => { const q = stats.goals[stats.goals.length - 1]; return !!q && !q.foul && q.t == g.t };                  // 現在停下來是不是因為剛進球
 function step() {
   if (wait > 0) {
-    wait--; before = snap(); if (wait == 24 && set.replay == 'all' && match.speed <= 1 && goal() && !g.done && !ending && state == 'play') replay();
+    wait--; before = snap();
+    if (wait == 8 && set.replay == 'all' && match.speed <= 1 && goal() && stats.tape && !stats.tape.seen && !g.done && !ending && state == 'play') {                // 每一球都重播：看完再說一次換誰開球，讓人回神
+      stats.tape.seen = true; replay(() => { wait = 45; if (human) say(g.mode == 2 ? '繼續' : `換${server()}開球`, '', 700, true) });
+    }
     if (human && tick == 0) { const n = Math.ceil(wait / 40); if (wait % 40 == 39 || wait == 0) { say(n ? String(n) : '', n && g.mode != 2 ? '球在中線上，先搶先打' : '', 0, g.mode != 2); beep(n ? 440 : 880, .12, .15) } } return;
   }
   if (g.done) return;
   think(); if (state != 'menu' && tick % (g.mode == 2 ? 60 : 12) == 6) judge();                                             // 和「想」錯開，手機才不會一格算太多
   if (human && g.on[0]) follow();
-  before = snap(); film.push(before); if (film.length > 150) film.shift(); g.advance(1); tick++; events();
+  before = snap(); film.push(before); if (film.length > 180) film.shift(); g.advance(1); tick++; events();
 }
 function events() {
   for (let b = 0; b < NB; b++) {
@@ -113,22 +116,9 @@ function scored(r, foul) {                                     // 球門 r 被�
   const color = m == 2 ? by >= 0 && by != r ? by : r : r == 0 ? 1 : 0, mine = r == 0; wait = 45; stats.goals.push({ t: g.t, by: color, foul, b }); if (b >= 0) stats.last[b] = -1;
   if (by >= 0 && rot(by) != r) stats.took[by]++;
   if (!foul) cheer(r, COLOR[color], b < 0 ? null : { p: before.bp[b], v: before.bv[b] }); else flash = .6, flashColor = COLOR[color]; board();
-  if (state == 'menu') return; if (!foul && b >= 0 && film.length >= 30) stats.tape = { f: film.slice(-95), b };                // 留著給重播：最後一個進球
+  if (state == 'menu') return; if (!foul && b >= 0 && film.length > 1) stats.tape = { f: film.slice(), b, r, color: COLOR[color] };                // 留著給重播：最後一個進球
   if (human) navigator.vibrate?.(mine ? [30, 40, 30] : 40); chime(human && mine ? 'down' : 'up'); const who = [human ? '你' : '下面', '右邊', '上面', '左邊'][r];
   say(m == 2 ? `${who}少一條命` : human ? mine ? '被進球' : '進球！' : `${mine ? '紅' : '藍'}色進球`, foul ? '球停太久，滿 7 秒' : human && m != 2 && !g.done ? `換${server()}開球` : '', 750);
-}
-
-// ==== 慢動作重播 ====
-function replay(after = () => { }) {
-  if (!stats.tape) return after(); const { b } = stats.tape, f = stats.tape.f.slice(), z = f[f.length - 1], p = z.bp[b], v = z.bv[b];
-  for (let i = 1; i <= 7; i++) f.push({ ...z, bp: z.bp.map((q, j) => j == b ? [p[0] + v[0] * i / FPS, p[1] + v[1] * i / FPS] : q) });      // 最後補幾格：球滑進球門
-  clip = { f, b, at: 0, after }; $('#tape').hidden = false; $('#tape').classList.toggle('low', p[1] > 0); say('');           // 字放在球門的另一頭，不要擋到球
-}
-function endClip() { if (!clip) return; const { after } = clip; clip = null; trail = trail.map(() => []); $('#tape').hidden = true; after() }
-function playClip(dt) {
-  const { f, b } = clip, n = f.length - 1, part = clip.at / n; clip.at = Math.min(n, clip.at + dt * FPS * (part < .6 ? .5 : .24));
-  const i = Math.min(n - 1, Math.floor(clip.at)), z = CALM ? 1 : 1 + .7 * clamp((part - .25) / .5, 0, 1); trail = f[i].bp.map((_, j) => f.slice(Math.max(0, i - 14), i + 1).flatMap(q => q.bon[j] ? [q.bp[j]] : []));
-  $('#tape i').style.width = part * 100 + '%'; render(f[i], f[i + 1], clip.at - i, dt, -1, { z, p: f[i].bp[b] }); if (clip.at >= n && (clip.hold = (clip.hold || 0) + dt) > .35) endClip();
 }
 
 // ==== 比賽結束 ====

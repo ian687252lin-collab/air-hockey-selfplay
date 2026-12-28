@@ -18,7 +18,7 @@ function layout() {
   dpr = Math.min(devicePixelRatio || 1, 2); U = Math.max(20, Math.min(r.width / (2 * hx + 2 * RIM), (r.height - low) / (2 + 2 * RIM)));
   const w = U * (2 * hx + 2 * RIM), h = U * (2 + 2 * RIM);
   if (cv.width != Math.round(w * dpr) || cv.height != Math.round(h * dpr)) {
-    cv.width = back.width = Math.round(w * dpr); cv.height = back.height = Math.round(h * dpr);
+    cv.width = Math.round(w * dpr); cv.height = Math.round(h * dpr);
     cv.style.width = w + 'px'; cv.style.height = h + 'px'; cv.style.marginBottom = low + 'px';
   }
   cx = w / 2; cy = h / 2; backKey = ''; lamps = lampsOf(g.mode);
@@ -35,10 +35,11 @@ function lampsOf(m) {                                          // 沿著邊框�
   }
   return out;
 }
-function drawBack() {
-  const m = g.mode, key = [m, cv.width, cv.height, g.on].join(); if (key == backKey) return; backKey = key;
+// on：誰還在場上（出局的人沒有球門）；fine：畫細幾倍，重播拉近時線才不會糊
+function drawBack(on = g.on, fine = 1) {
+  const m = g.mode, key = [m, cv.width, cv.height, on, fine].join(); if (key == backKey) return; backKey = key; back.width = Math.round(cv.width * fine); back.height = Math.round(cv.height * fine);
   const q = back.getContext('2d'), hx = Hockey.halfX(m), rc = Hockey.cornerR(m), gh = Hockey.goalHalf(m), box = (e, r) => { q.beginPath(); q.roundRect(X(-hx - e), Y(1 + e), 2 * (hx + e) * U, 2 * (1 + e) * U, r * U) };
-  q.setTransform(dpr, 0, 0, dpr, 0, 0); q.clearRect(0, 0, back.width, back.height);
+  q.setTransform(dpr * fine, 0, 0, dpr * fine, 0, 0);
   box(RIM, rc + RIM); q.fillStyle = '#1a2740'; q.fill(); box(.014, rc + .014); q.fillStyle = '#0c1524'; q.fill();
   for (const l of lamps) { q.beginPath(); q.arc(X(l.p[0]), Y(l.p[1]), .0095 * U, 0, 7); q.fillStyle = '#0d1626'; q.fill() }
   box(0, rc); q.save(); q.clip();
@@ -47,7 +48,7 @@ function drawBack() {
   q.lineWidth = .012 * U; q.strokeStyle = '#e88f84';
   if (m == 2) { q.beginPath(); q.moveTo(X(-1), Y(-1)); q.lineTo(X(1), Y(1)); q.moveTo(X(-1), Y(1)); q.lineTo(X(1), Y(-1)); q.stroke() } else { q.beginPath(); q.moveTo(X(-hx), Y(0)); q.lineTo(X(hx), Y(0)); q.stroke() }
   q.beginPath(); q.arc(X(0), Y(0), .16 * U, 0, 7); q.fillStyle = '#f1f5fa'; q.fill(); q.stroke();
-  const each = f => { for (let r = 0; r < 4; r++) if (m == 2 || r % 2 == 0) { q.save(); q.translate(X(0), Y(0)); q.rotate(-r * Math.PI / 2); f(COLOR[goalOf(m, r)], m != 2 || g.on[r]); q.restore() } };
+  const each = f => { for (let r = 0; r < 4; r++) if (m == 2 || r % 2 == 0) { q.save(); q.translate(X(0), Y(0)); q.rotate(-r * Math.PI / 2); f(COLOR[goalOf(m, r)], m != 2 || on[r]); q.restore() } };
   each((c, live) => { q.beginPath(); q.arc(0, U, (gh + .06) * U, Math.PI, 0); q.strokeStyle = live ? c : '#c6d0dd'; q.globalAlpha = .45; q.stroke() });
   q.restore();
   each((c, live) => {                                          // 球門
@@ -60,9 +61,13 @@ function drawBack() {
 let trail = [], sparks = [], rings = [], sinks = [], flash = 0, flashColor = '#fff', glow = null, shake = 0;
 function clean() { trail = Array.from({ length: NB }, () => []); sparks = []; rings = []; sinks = []; flash = 0; glow = null; shake = 0 }
 function spark(p, s) { if (CALM) return; rings.push({ p, s, t: 1 }); for (let i = 0, n = 4 + 7 * s; i < n; i++) { const a = Math.random() * 6.28, v = (.4 + Math.random()) * s * 1.7; sparks.push([p[0], p[1], Math.cos(a) * v, Math.sin(a) * v, 1, s > .75 ? '#ff8a3d' : '#5b7ea8']) } }
-function cheer(r, color, ball) {                               // 球進了球門 r：球滑進去、噴彩色的點、邊框的燈亮起來
-  flash = 1; flashColor = color; glow = { color, at: performance.now() }; if (ball) sinks.push({ ...ball, t: 1 }); if (CALM) return; shake = 1;
-  const e = Hockey.toWorld([0, -.98], r);
+function mouth(r, p, v) {                                      // 進球前一格球在 p、速度 v：再過 t 格，從球門線的哪裡進去。最後一格才被碰到的（方向不對），就當作直直進去
+  const e = Hockey.toEgo(p, r), u = Hockey.toEgo(v, r), w = Hockey.goalHalf(g.mode) - RB, t = (e[1] + 1) / -u[1], a = e[0] + u[0] * t, ok = u[1] < 0 && t < 1.5 / FPS && Math.abs(a) < w + .03;
+  return { p: Hockey.toWorld([clamp(ok ? a : e[0], -w, w), -1], r), v: ok ? v : Hockey.toWorld([0, -2], r), t: ok ? Math.max(.05, t * FPS) : 1 };
+}
+function cheer(r, color, ball) {                               // 球進了球門 r：球掉進去、噴彩色的點、邊框的燈亮起來
+  const into = ball && mouth(r, ball.p, ball.v), e = into ? into.p : Hockey.toWorld([0, -.98], r);
+  flash = 1; flashColor = color; glow = { color, at: performance.now() }; if (into) sinks.push({ ...into, t: 1 }); if (CALM) return; shake = 1;
   for (let i = 0; i < 60; i++) { const d = Hockey.toWorld([(Math.random() - .5) * 2.4, .3 + Math.random() * 2], r); sparks.push([e[0] + (Math.random() - .5) * .1, e[1], d[0], d[1], 1.4, i % 4 ? color : '#ffffff']) }
 }
 
@@ -70,20 +75,20 @@ const disc = (p, r, f, a = 1) => { x.globalAlpha = a; x.fillStyle = f; x.beginPa
 const circle = (p, r, c, w, a = 1) => { x.globalAlpha = a; x.strokeStyle = c; x.lineWidth = w * U; x.beginPath(); x.arc(X(p[0]), Y(p[1]), r * U, 0, 7); x.stroke(); x.globalAlpha = 1 };
 function mallet(p, c) { disc([p[0] + .008, p[1] - .014], RM * 1.04, '#0b1a30', .22); disc(p, RM, DARK[c]); disc(p, RM * .9, COLOR[c]); disc(p, RM * .58, DARK[c]); disc([p[0], p[1] + .004], RM * .42, COLOR[c]); disc([p[0] - .008, p[1] + .014], RM * .14, '#fff', .65) }
 function puck(p, k = 1, a = 1) { disc([p[0] + .006, p[1] - .01], RB * 1.03 * k, '#0b1a30', .25 * a); disc(p, RB * k, '#141d2c', a); disc(p, RB * .74 * k, '#2a3a55', a); disc(p, RB * .5 * k, '#141d2c', a) }
-function tail(t, p, v) {                                       // 球的尾巴：越快越長、越偏橘色
+function tail(t, p, v, a = 1) {                                // 球的尾巴：越快越長、越偏橘色；a：多明顯
   const q = [...t, p], n = q.length - 1; if (n < 2 || v < .4) return;
   const L = [], R = [], h = clamp((v - 1.5) / 3.5, 0, 1), c = [[63, 255], [116, 122], [184, 47]].map(([a, b]) => Math.round(a + (b - a) * h)).join(); let nx = 0, ny = 1;
   for (let i = 0; i <= n; i++) {
     const a = q[Math.max(0, i - 1)], b = q[Math.min(n, i + 1)], dx = b[0] - a[0], dy = b[1] - a[1], l = Math.hypot(dx, dy), w = RB * .9 * i / n; if (l > 1e-5) { nx = -dy / l; ny = dx / l }
     L.push([q[i][0] + nx * w, q[i][1] + ny * w]); R.push([q[i][0] - nx * w, q[i][1] - ny * w]);
   }
-  const s = x.createLinearGradient(X(q[0][0]), Y(q[0][1]), X(p[0]), Y(p[1])); s.addColorStop(0, `rgba(${c},0)`); s.addColorStop(1, `rgba(${c},${(.16 + .3 * h).toFixed(2)})`);
+  const s = x.createLinearGradient(X(q[0][0]), Y(q[0][1]), X(p[0]), Y(p[1])); s.addColorStop(0, `rgba(${c},0)`); s.addColorStop(1, `rgba(${c},${((.16 + .3 * h) * a).toFixed(3)})`);
   x.fillStyle = s; x.beginPath(); [...L, ...R.reverse()].forEach((u, i) => i ? x.lineTo(X(u[0]), Y(u[1])) : x.moveTo(X(u[0]), Y(u[1]))); x.fill();
 }
-function lights(now) {
+function lights(now, on = g.on) {
   const G = glow && now - glow.at < 1600 ? glow : null;
   for (const l of lamps) {
-    let c = COLOR[l.side], a = .3; if (g.mode == 2 && !g.on[l.side]) a = .06;
+    let c = COLOR[l.side], a = .3; if (g.mode == 2 && !on[l.side]) a = .06;
     if (G) { c = G.color; a = CALM ? .9 : .2 + .8 * Math.max(0, Math.cos((l.at * 3 - (now - G.at) / 420) * 6.283)) } else if (state == 'menu' && !CALM) a = .15 + .3 * (1 + Math.cos((l.at * 2 - now / 5000) * 6.283));
     disc(l.p, .0095, c, a); if (a > .5) disc(l.p, .021, c, .3 * a);
   }
@@ -118,19 +123,19 @@ function drawWish(p, k, mind) {                                // 它想往哪�
 }
 
 // ==== 一張畫面 ====
-// a、b：上一格和這一格的場面，f：走到兩格中間的哪裡，dt：過了幾秒。mind：要畫想法的座位（-1 = 不畫）；cam：重播時拉近到哪裡
+// a、b：上一格和這一格的場面，f：走到兩格中間的哪裡，dt：過了幾秒。mind：要畫想法的座位（-1 = 不畫）；cam：重播的鏡頭 { p 對著哪裡, z 拉近幾倍, fine 桌子畫細幾倍 }
 function render(a, b, f, dt, mind = -1, cam = null) {
   const now = performance.now(), w = cv.width / dpr, h = cv.height / dpr, z = cam ? cam.z : 1; let fx = w / 2, fy = h / 2;
   if (cam) { fx = clamp(X(cam.p[0]), w / 2 / z, w - w / 2 / z); fy = clamp(Y(cam.p[1]), h / 2 / z, h - h / 2 / z) }
   const j = shake > 0 ? 7 * shake * shake : 0, jx = j * Math.sin(now / 17), jy = j * Math.cos(now / 23); shake = Math.max(0, shake - dt * 3.2);
-  drawBack(); x.setTransform(1, 0, 0, 1, 0, 0); x.clearRect(0, 0, cv.width, cv.height); x.setTransform(dpr * z, 0, 0, dpr * z, dpr * (w / 2 - fx * z + jx), dpr * (h / 2 - fy * z + jy)); x.drawImage(back, 0, 0, w, h); lights(now);
+  drawBack(b.on, cam ? cam.fine : 1); x.imageSmoothingQuality = 'high'; x.setTransform(1, 0, 0, 1, 0, 0); x.clearRect(0, 0, cv.width, cv.height); x.setTransform(dpr * z, 0, 0, dpr * z, dpr * (w / 2 - fx * z + jx), dpr * (h / 2 - fy * z + jy)); x.drawImage(back, 0, 0, w, h); lights(now, b.on);
   const mix = (p, q) => p && Math.abs(p[0] - q[0]) + Math.abs(p[1] - q[1]) < .3 ? [p[0] + (q[0] - p[0]) * f, p[1] + (q[1] - p[1]) * f] : q;      // 重新開球是跳過去，不要畫成飛過去
   const eye = mind >= 0 && b.on[mind] ? seats[mind] : null;
   if (eye?.view && lit('path')) drawPath(eye.view, mind);
   if (eye && lit('ghost')) drawGhost(mind, mix);
-  for (const s of sinks) { s.t -= dt * 4; if (s.t > 0) { const k = 1 - s.t; puck([s.p[0] + s.v[0] * k * .05, s.p[1] + s.v[1] * k * .05], .55 + .45 * s.t, s.t) } } sinks = sinks.filter(s => s.t > 0);
+  for (const s of sinks) { s.t -= dt * 4; if (s.t > 0) { const k = .036 * (1 - s.t * s.t) / Math.hypot(...s.v); puck([s.p[0] + s.v[0] * k, s.p[1] + s.v[1] * k], .55 + .45 * s.t, Math.min(1, 1.6 * s.t)) } } sinks = sinks.filter(s => s.t > 0);      // 停在球門的洞裡，不飛出桌子
   for (let i = 0; i < NB; i++) if (b.bon[i]) {
-    const p = mix(a.bp[i], b.bp[i]), v = Math.hypot(...b.bv[i]); if (!CALM) tail(trail[i], p, v); puck(p);
+    const p = mix(a.bp[i], b.bp[i]), v = Math.hypot(...b.bv[i]); const sunk = b.sunk === i; if (!CALM) tail(trail[i], p, v, sunk ? b.left : 1); if (!sunk) puck(p);                    // sunk：重播時已經掉進球門的球，只剩越來越淡的尾巴
     const left = HOLD_S - b.hold[i] / FPS;                     // 球在同一邊快滿 7 秒：倒數
     if (left < 4 && state != 'menu') { x.strokeStyle = '#e0483e'; x.lineWidth = .014 * U; x.beginPath(); x.arc(X(p[0]), Y(p[1]), RB * 1.6 * U, -Math.PI / 2, -Math.PI / 2 + Math.max(0, left) / HOLD_S * 2 * Math.PI); x.stroke(); x.fillStyle = '#c7362c'; x.font = `800 ${.08 * U}px system-ui`; x.textAlign = 'center'; x.textBaseline = 'middle'; x.fillText(Math.max(1, Math.ceil(left)), X(p[0]), Y(p[1]) + (p[1] > .86 ? 1 : -1) * RB * 2.9 * U) }
   }
@@ -140,6 +145,6 @@ function render(a, b, f, dt, mind = -1, cam = null) {
   if (human && g.mode == 1 && state != 'menu') circle(at[0], RM * 1.12, '#ffb020', .018);                                    // 隊友也是藍色，黃圈的是自己
   if (eye && seats.filter(s => s.ai).length > 1 && (lit('path') || lit('ghost') || lit('wish'))) circle(at[mind], RM + .012, '#0d2746', .006, .7);             // 正在看誰的想法
   for (const r of rings) { r.t -= dt * 5; if (r.t > 0) circle(r.p, RB + (1 - r.t) * (.05 + .1 * r.s), '#6f8fb8', .006, r.t * r.s) } rings = rings.filter(r => r.t > 0);
-  sparks = sparks.filter(s => (s[4] -= dt * 2.4) > 0); for (const s of sparks) { s[0] += s[2] * dt; s[1] += s[3] * dt; s[2] *= .96; s[3] *= .96; disc(s, .009 * Math.min(1, s[4] + .3), s[5], Math.min(1, s[4])) }
+  const drag = .96 ** (dt * 60); sparks = sparks.filter(s => (s[4] -= dt * 2.4) > 0); for (const s of sparks) { s[0] += s[2] * dt; s[1] += s[3] * dt; s[2] *= drag; s[3] *= drag; disc(s, .009 * Math.min(1, s[4] + .3), s[5], Math.min(1, s[4])) }
   if (flash > 0) { const hx = Hockey.halfX(g.mode); x.globalAlpha = flash * .22; x.fillStyle = flashColor; x.beginPath(); x.roundRect(X(-hx), Y(1), 2 * hx * U, 2 * U, Hockey.cornerR(g.mode) * U); x.fill(); x.globalAlpha = 1; flash -= dt * 2 }
 }
