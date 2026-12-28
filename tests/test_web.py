@@ -436,6 +436,35 @@ def test_replay_after_every_goal_plays_once_and_leaves_time_to_get_ready(browser
         assert not bad, bad
 
 
+# 看得到的按鈕、開關、拉桿，正中央點下去真的會點到它（沒有被別的東西蓋住）
+COVERED = """() => [...document.querySelectorAll('button, a, summary, input[type=range], .switch')].flatMap(e => { const r = e.getBoundingClientRect(), x = r.left + r.width / 2, y = r.top + r.height / 2;
+  if (!r.width || e.closest('[inert]') || e.closest('details:not([open])') && !e.closest('summary') || !e.checkVisibility({ visibilityProperty: true }) || y < 0 || y > innerHeight || e.closest('#p-custom') && y > $('#c-go').getBoundingClientRect().top - 12 && e.id != 'c-go') return [];
+  const t = document.elementFromPoint(x, y); return t && (e.contains(t) || t.closest('.cover') && !e.closest('.cover')) ? [] : [(e.id || e.textContent.trim().slice(0, 12)) + '←' + (t?.id || t?.className || t?.tagName)] })"""
+
+
+@pytest.mark.parametrize("w, h, touch", [(1536, 730, False), (1280, 590, False), (1024, 700, True), (390, 780, True), (360, 640, True)])
+def test_every_visible_button_can_be_pressed(browser, w, h, touch):
+    """每一頁、每種狀態：看得到的按鈕都點得到（12/28 改版時，實驗的速度按鈕被球桌那一層蓋住過）"""
+    with web_page(browser, w, h, touch) as (q, bad):
+        def look(where):
+            q.wait_for_timeout(60)
+            got = q.evaluate(COVERED)
+            assert not got, (where, got)
+        for name in ("home", "custom", "lab", "exam"):
+            q.evaluate("n => page(n)", name), look(name)
+        q.evaluate("() => { page('lab'); $('#l-list .test:nth-child(3) .small').click() }"), q.wait_for_function("state == 'play' && !$('#strip').hidden"), look("實驗中")
+        q.locator("#l-speed button[data-v='8']").click(timeout=3000)
+        assert q.evaluate("match.speed") == 8
+        q.locator("#pause").click(timeout=3000), look("實驗暫停")
+        assert q.evaluate("(() => { const r = $('#again').getBoundingClientRect(), s = $('#strip').getBoundingClientRect(); return document.elementFromPoint(s.left + 20, s.top + 20).closest('.cover') != null && r.width > 200 })()")                # 暫停的卡片蓋在說明上面
+        q.locator("#home").click(timeout=3000), q.wait_for_function("state == 'menu'")
+        for m in (0, 1, 2):
+            q.evaluate("m => { page('home'); pick('mode', true)(m) }", m), q.wait_for_function("m => ready && g.mode == m && state == 'menu'", arg=m), q.evaluate("$('#go').click()"), q.wait_for_function("state == 'play' && human"), look(f"玩法 {m}")
+            q.evaluate("() => { set.replay = 'off'; wait = 0; g.t = TIME_LIMIT_S * FPS - 2 }"), q.wait_for_function("state == 'over'"), q.wait_for_timeout(420), look(f"玩法 {m} 結果")
+            q.evaluate("$('#home').click()"), q.wait_for_function("state == 'menu'")
+        assert not bad, bad
+
+
 HOLD = "for (let i = 0; i < 60; i++) { g.bp[0] = [0, -.5]; g.bv[0] = [0, 0]; g.hold.fill(0); wait = 0; step() }"      # 球停在自己這邊打 1 秒
 
 

@@ -66,7 +66,7 @@ a.text{display:flex;align-items:center;justify-content:center}.two{display:flex;
 #odds{position:relative;min-height:22px;max-width:560px;width:100%;margin:2px auto 6px;padding-bottom:5px;font-size:12.5px;color:var(--dim);text-align:center;line-height:17px;font-variant-numeric:tabular-nums}
 #odds::before,#odds i{content:"";position:absolute;left:0;bottom:0;height:3px;border-radius:2px}#odds::before{right:0;background:#4a2b33}#odds i{width:50%;background:var(--blue);transition:width .3s}
 #strip{display:flex;align-items:center;gap:12px;max-width:680px;width:100%;margin:0 auto 8px;font-size:14px;line-height:1.45;font-variant-numeric:tabular-nums}#strip p{flex:1;white-space:pre-line}#strip .seg{flex:0 0 220px}#strip .seg button{min-height:36px;font-size:14px}#l-text .sum{font-size:1.35em}.bar{display:none}
-#strip.beside{position:absolute;margin:0;flex-direction:column;align-items:stretch;gap:16px}#strip.beside p{flex:none;white-space:normal;font-size:14px}#strip .n{white-space:nowrap}#strip.beside .part{display:block}#strip.beside .part:has(.n){display:flex;justify-content:space-between}#strip.beside .gap{display:none}#strip.beside .part+.part{margin-top:8px}#strip.beside .sum{display:block;margin-top:14px;font-size:18px;line-height:1.35}#strip.beside .sum+.part{margin:2px 0 10px;color:var(--dim)}#strip.beside .seg{flex:none}
+#strip.beside{position:absolute;z-index:1;margin:0;flex-direction:column;align-items:stretch;gap:16px}#strip.beside p{flex:none;white-space:normal;font-size:14px}#strip .n{white-space:nowrap}#strip.beside .part{display:block}#strip.beside .part:has(.n){display:flex;justify-content:space-between}#strip.beside .gap{display:none}#strip.beside .part+.part{margin-top:8px}#strip.beside .sum{display:block;margin-top:14px;font-size:18px;line-height:1.35}#strip.beside .sum+.part{margin:2px 0 10px;color:var(--dim)}#strip.beside .seg{flex:none}
 #strip.beside .bar{display:grid;grid-template-columns:auto 1fr;gap:10px;align-items:center;margin-top:6px}.bar i{height:9px;border-radius:5px;background:linear-gradient(90deg,var(--blue) calc(var(--v) - 1px),var(--bg) calc(var(--v) - 1px) calc(var(--v) + 1px),var(--red) calc(var(--v) + 1px))}.bar.none i{background:#22324a}
 #hint{max-width:560px;margin:0 auto 6px;font-size:13px;line-height:1.45;color:var(--dim);text-align:center}
 #field{position:relative;flex:1;min-height:0;display:grid;place-items:center}
@@ -77,7 +77,7 @@ canvas{display:block}canvas.dip{animation:dip .3s ease-out}@keyframes dip{from{o
 [data-state=play] #field,[data-state=exam] #field{cursor:none}[data-state=exam] #score,[data-state=exam] #clock{visibility:hidden}
 
 /* 暫停、結果 */
-.cover{position:absolute;inset:0;display:none;place-items:center;padding:16px;background:rgba(6,11,20,.76);overflow-y:auto;touch-action:auto}
+.cover{position:absolute;z-index:2;inset:0;display:none;place-items:center;padding:16px;background:rgba(6,11,20,.76);overflow-y:auto;touch-action:auto}
 [data-state=pause] .cover,[data-state=over] .cover,[data-state=card] .cover{display:grid}
 .card{width:min(420px,100%);display:grid;gap:12px;padding:24px;border-radius:20px;background:var(--panel);border:1px solid var(--line)}
 .card h2{font-size:32px;font-weight:800;line-height:1.2}#sub{color:var(--dim)}#sub:empty{display:none}
