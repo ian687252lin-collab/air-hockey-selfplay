@@ -53,17 +53,17 @@ function pace(c, s) {                                          // 放到第 s �
   if (s > c.end) return SLOW + .3 * soft((s - c.end) / 4);
   const v = c.lead + (c.slow - c.lead) * soft((s - c.shot + 16) / 13); return v + (SLOW - v) * soft((s - c.end + 12) / 10);
 }
-function plan(c, late = 0) {                                   // 整段都知道了，所以先把鏡頭的路線算好：慢慢拉近、盡量少動，但球一直在畫面裡。每 1/60 秒一點：放到第 s 格、拉近 z 倍、對著 p
+function plan(c, late = 0, zoom = c.zoom) {                                   // 整段都知道了，所以先把鏡頭的路線算好：慢慢拉近、盡量少動，但球一直在畫面裡。每 1/60 秒一點：放到第 s 格、拉近 z 倍、對著 p
   const way = [], blur = (v, n) => { const at = k => v[clamp(k, 0, v.length - 1)]; let a = 0; for (let k = -n; k <= n; k++) a += at(k); return v.map((_, i) => { const m = a / (2 * n + 1); a += at(i + n + 1) - at(i - n); return m }) };      // 和前後 n 點平均
   for (let s = 0, left = AFTER; left > 0; s = Math.min(c.f.length - 1, s + pace(c, s))) { way.push({ s, p: [0, 0] }); if (s >= c.end) left -= 1 / 60 }
-  const last = way.findIndex(q => q.s >= c.end); way.forEach((q, i) => { q.z = late < .9 ? 1 + (c.zoom - 1) * soft((i / last - late) / (1 - late)) : 1 });      // 播到 late（0～1）才開始拉近，進門時拉到最近
+  const last = way.findIndex(q => q.s >= c.end); way.forEach((q, i) => { q.z = 1 + (zoom - 1) * soft((i / last - late) / (1 - late)) });      // 播到 late（0～1）才開始拉近，進門時拉到最近
   const ok = [Hockey.halfX(g.mode) + RIM, 1 + RIM].map((half, d) => {
     const tube = way.map(({ s, z }) => { const q = ballAt(c.f, c.b, Math.min(s, c.end))[0][d], e = half * (1 - 1 / z), r = half / z - .15; return [clamp(q - r, -e, e), clamp(q + r, -e, e), q] });          // 鏡頭可以待的範圍：不超出桌子，球離畫面邊至少 .15
     const keep = v => v.map((q, i) => clamp(q, tube[i][0], tube[i][1])); let v = keep(tube.map(t => t[2]));
     for (let i = 0; i < 60; i++) v = keep(blur(v, 10));
     return blur(blur(v, 8), 8).every((q, i) => { const { z, p } = way[i], e = half * (1 - 1 / z); p[d] = clamp(q, -e, e); return Math.abs(tube[i][2] - p[d]) < half / z - RB });
   });
-  return late >= .9 || ok[0] && ok[1] ? way : plan(c, late + .15);                                                             // 球太快、鏡頭跟不上：晚一點再拉近，重算一次
+  return zoom == 1 || ok[0] && ok[1] ? way : late < .7 ? plan(c, late + .15, zoom) : plan(c, 0, zoom > 1.2 ? 1 + (zoom - 1) * .65 : 1);      // 球太快、鏡頭跟不上：晚一點再拉近；還是不行就少拉近一點，重算一次
 }
 
 // ==== 一張畫面 ====

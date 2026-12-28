@@ -386,10 +386,10 @@ def test_things_the_second_tester_ran_into(browser):
         assert not bad, bad
 
 
-REPLAYS = """async ([mode, lv, want]) => {                      // 讓 AI 自己打，每進一球就照每秒 60 張把重播跑一遍，記下每一張的鏡頭和球
-  let seed = 7; Math.random = () => (seed = seed * 16807 % 2147483647) / 2147483647; window.loop = () => { };
+REPLAYS = """async ([mode, lv, want, start]) => {               // 讓 AI 自己打，每進一球就照每秒 60 張把重播跑一遍，記下每一張的鏡頭和球。比賽的亂數固定，每次都是同樣的球
+  let seed = start; Hockey.setRandom(() => (seed = seed * 16807 % 2147483647) / 2147483647); window.loop = () => { };
   set.mode = mode; set.level = lv; set.replay = 'off'; const m = quick(false), nets = await load(m), out = [], draw = render; Object.assign(m, { win: 99, lives: 1, mins: 7 });
-  const begin = () => { table(m, nets); go('play'); wait = 0 }; let old = null; begin(); const w = cv.width / dpr, h = cv.height / dpr;
+  const begin = () => { table(m, nets); go('play'); wait = 0 }; let old = null; seed = start; begin(); const w = cv.width / dpr, h = cv.height / dpr;
   for (let n = 0; out.length < want && n < 40000; n++) {
     step(); if (!stats.tape || stats.tape === old) { if (g.done) begin(); continue }
     old = stats.tape; const log = []; let end = false; replay(() => { end = true }); const { b, r } = clip, t = old.f, from = t.length + 16 - clip.f.length;
@@ -405,11 +405,11 @@ REPLAYS = """async ([mode, lv, want]) => {                      // 讓 AI 自己
   return out }"""
 
 
-@pytest.mark.parametrize("mode, level, goals", [(0, "sharp", 12), (1, "best", 6), (2, "mid", 9)])
-def test_goal_replay_is_smooth_and_shows_the_whole_shot(browser, mode, level, goals):
+@pytest.mark.parametrize("mode, level, goals, start", [(0, "sharp", 12, 1), (1, "best", 30, 3), (2, "mid", 9, 5)])    # 2 對 2 的第 30 球特別快，鏡頭跟不上，以前會整段都不拉近
+def test_goal_replay_is_smooth_and_shows_the_whole_shot(browser, mode, level, goals, start):
     """慢動作重播：鏡頭平順（舊的會停一下、跳 40～59 像素）、球一直在畫面裡、看得到出手和進門、球不會飛出桌子、不會混到上一球"""
     with web_page(browser) as (q, bad):
-        got = q.evaluate(REPLAYS, [mode, level, goals])
+        got = q.evaluate(REPLAYS, [mode, level, goals, start])
         assert len(got) == goals and not bad, bad
         for r in got:
             assert r["move"] < 25 and r["jerk"] < 5, r                          # 鏡頭：每張最多動幾像素、前後兩張差多少
