@@ -563,6 +563,16 @@ def test_keys_restart_and_slow_motion(browser):
         assert not bad, bad
 
 
+def test_first_guess_gets_ready_while_nothing_moves(browser):
+    """「AI 估」第一次用要準備 0.05 秒（慢的手機）：趁倒數、停頓或在選單時做，打球中途才載到的話，等下一次停頓再開始估"""
+    with web_page(browser, 390, 780, True) as (q, bad):
+        q.wait_for_function("warm")                                             # 在選單時就準備好了
+        q.evaluate("$('#go').click()"), q.wait_for_function("state == 'play' && human")
+        got = q.evaluate("""() => { const play = n => { wait = 0; for (let i = 0; i < n; i++) step(); return [warm, stats.curve.length] };
+          warm = false; const late = play(30); wait = 3; step(); return [late, warm, play(30)[1] > 0] }""")
+        assert got == [[False, 0], True, True] and not bad, (got, bad)
+
+
 def test_broken_saves_and_missing_files(browser):
     """存檔壞掉照樣能玩（原本整頁打不開）；檔案沒載到要說清楚，網路好了再按就能玩；估贏的機會的網路最後才載入，沒載到也不會亂寫"""
     with web_page(browser) as (q, bad):

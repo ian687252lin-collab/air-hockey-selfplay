@@ -61,7 +61,8 @@ function think() {
   now.forEach((v, k) => { if (v) seats[k].view = g.look(k) });
   now.forEach((v, k) => { if (v) { const s = seats[k], a = s.about; s.mind = Hockey.decide(s.net, a.hurry ? Hockey.hurry(g.mode, s.view.slice()) : s.view, s.calm ?? a.calm ? 0 : 1); g.cmd[k] = Hockey.toWorld(s.mind.cmd, rot(k)) } });
 }
-function judge() { if (!VALUE.vf) return;                      // AI 估：下一球誰會進、整場誰會贏。把真人當成反應和手都普通的人；目前比數越懸殊，越相信會照這樣下去
+let warm = false; const prime = () => { if (warm || !VALUE.vf) return; warm = true; Hockey.value(g.look(0, true)) };        // 「AI 估」第一次用要先準備一下（慢的手機要 0.05 秒），趁倒數、停頓或在選單時做，打球才不會頓
+function judge() { if (!warm) return;                      // AI 估：下一球誰會進、整場誰會贏。把真人當成反應和手都普通的人；目前比數越懸殊，越相信會照這樣下去
   const d = g.dly[0], n = g.nk[0], a = g.lost[2], b = g.lost[0]; if (human) { g.dly[0] = 16; g.nk[0] = RULES.NK }
   if (g.mode == 2) odds = Hockey.chance(g);
   else { const even = (a + 10) / (a + b + 20), p = Hockey.nextGoal(g); next = p * even / (p * even + (1 - p) * (1 - even)); odds = Hockey.chance(g, { next, even, rate: (VALUE.chance[g.mode].rate * 45 + a + b) / (45 + (g.t - stats.from) / FPS) }) }
@@ -81,14 +82,14 @@ const server = () => (g.bp[0][1] < 0 ? ['你', '你們'] : [' AI ', '對手'])[g
 const goal = () => { const q = stats.goals[stats.goals.length - 1]; return !!q && !q.foul && q.t == g.t };                  // 現在停下來是不是因為剛進球
 function step() {
   if (wait > 0) {
-    wait--; before = snap();
+    wait--; before = snap(); prime();
     if (wait == 8 && set.replay == 'all' && match.speed <= 1 && goal() && stats.tape && !stats.tape.seen && !g.done && !ending && state == 'play') {                // 每一球都重播：看完再說一次換誰開球，讓人回神
       stats.tape.seen = true; replay(() => { wait = 45; if (human) say(g.mode == 2 ? '繼續' : `換${server()}開球`, '', 700, true) });
     }
     if (human && tick == 0) { const n = Math.ceil(wait / 40); if (wait % 40 == 39 || wait == 0) { say(n ? String(n) : '', n && g.mode != 2 ? '球在中線上，先搶先打' : '', 0, g.mode != 2); beep(n ? 440 : 880, .12, .15) } } return;
   }
   if (g.done) return;
-  think(); if (state != 'menu' && tick % (g.mode == 2 ? 60 : 12) == 6) judge();                                             // 和「想」錯開，手機才不會一格算太多
+  think(); if (state == 'menu') prime(); else if (tick % (g.mode == 2 ? 60 : 12) == 6) judge();                                             // 和「想」錯開，手機才不會一格算太多
   if (human && g.on[0]) follow();
   before = snap(); film.push(before); if (film.length > 180) film.shift(); g.advance(1); tick++; events();
 }
@@ -159,7 +160,7 @@ let callEnd = 0; function say(t, sub = '', ms = 0, low = false) { const c = $('#
 let clockText = '', oddsText = '', mindText = '', mindAt = 0; const WAYS = ['右', '右上', '上', '左上', '左', '左下', '下', '右下'];
 function texts(now) {
   const sec = Math.max(0, Math.ceil(TIME_LIMIT_S - g.t / FPS)), t = `${Math.floor(sec / 60)}:${String(sec % 60).padStart(2, '0')}`; if (t != clockText) { $('#clock').textContent = clockText = t; $('#clock').classList.toggle('low', sec <= 15) }
-  const me = mine(), pc = v => Math.round(v * 100) + '%', o = !VALUE.vf ? '' : g.mode == 2 ? `AI 估${me}拿第一的機會 ${pc(odds)}` : `AI 估：下一球${me}進 ${pc(next)}，整場${me}贏 ${pc(odds)}`; if (o != oddsText) { $('#odds span').textContent = oddsText = o; $('#odds i').style.width = odds * 100 + '%' }
+  const me = mine(), pc = v => Math.round(v * 100) + '%', o = !warm ? '' : g.mode == 2 ? `AI 估${me}拿第一的機會 ${pc(odds)}` : `AI 估：下一球${me}進 ${pc(next)}，整場${me}贏 ${pc(odds)}`; if (o != oddsText) { $('#odds span').textContent = oddsText = o; $('#odds i').style.width = odds * 100 + '%' }
   if (callEnd && now > callEnd) say('');
   const s = seats[eye]; if (now > mindAt && s?.mind && wide.matches) {                  // 右邊那欄：它現在最想做什麼
     mindAt = now + 250; const w = s.mind.wish ||= Hockey.wish(s.mind.score), i = w.dir.indexOf(Math.max(...w.dir)), three = [-1, 0, 1].reduce((a, j) => a + w.dir[(i + j + DIRS) % DIRS], 0), way = WAYS[Math.round((i / DIRS * 4 + rot(eye)) * 2) % 8];
